@@ -1,4 +1,5 @@
 """Japanese reading analysis backed by vendored Kuroshiro/Kuromoji."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import unicodedata
-
 
 KANJI_RANGES = (("㐀", "䶿"), ("一", "鿿"), ("豈", "﫿"))
 
@@ -21,10 +21,7 @@ def normalize_reading(text: str) -> str:
     if not text:
         return ""
 
-    value = "".join(
-        chr(ord(ch) - 0x60) if "ァ" <= ch <= "ヶ" else ch
-        for ch in text
-    )
+    value = "".join(chr(ord(ch) - 0x60) if "ァ" <= ch <= "ヶ" else ch for ch in text)
 
     vowels = {
         **dict.fromkeys("あかがさざただなはばぱまゃやらわぁ", "あ"),
@@ -48,8 +45,7 @@ def normalize_reading(text: str) -> str:
 
 def _is_kana(text: str) -> bool:
     return bool(text) and all(
-        "぀" <= ch <= "ゟ" or "゠" <= ch <= "ヿ" or ch == "ー"
-        for ch in text
+        "぀" <= ch <= "ゟ" or "゠" <= ch <= "ヿ" or ch == "ー" for ch in text
     )
 
 
@@ -127,8 +123,7 @@ class JapaneseAnalyzer:
         try:
             converted = self._pykakasi.convert(text)
             reading = "".join(
-                str(item.get("hira", item.get("kana", "")))
-                for item in converted
+                str(item.get("hira", item.get("kana", ""))) for item in converted
             )
         except Exception as exc:
             raise JapaneseAnalysisError(

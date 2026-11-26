@@ -1,4 +1,5 @@
 """Structured Japanese lyrics with Kuroshiro readings and UTAU phonemes."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -45,9 +46,7 @@ class LyricWord:
 
     @property
     def reading(self) -> str:
-        return self.reading_override or "".join(
-            m.reading for m in self.morphemes
-        )
+        return self.reading_override or "".join(m.reading for m in self.morphemes)
 
     @property
     def phonemes(self) -> list[str]:
@@ -64,11 +63,14 @@ class LyricWord:
 
     @property
     def structure(self) -> str:
-        return " ".join(
-            f"{m.surface}={m.reading or '?'}[{m.pos or '?'}]"
-            for m in self.morphemes
-            if not m.is_punctuation
-        ) or f"{self.text}={self.reading or '?'}"
+        return (
+            " ".join(
+                f"{m.surface}={m.reading or '?'}[{m.pos or '?'}]"
+                for m in self.morphemes
+                if not m.is_punctuation
+            )
+            or f"{self.text}={self.reading or '?'}"
+        )
 
 
 @dataclass
@@ -96,9 +98,7 @@ class LyricDocument:
     @property
     def word_count(self) -> int:
         return sum(
-            len(line.words)
-            for section in self.sections
-            for line in section.lines
+            len(line.words) for section in self.sections for line in section.lines
         )
 
     @property
@@ -152,9 +152,7 @@ class LyricParser:
             for unit in self._split_units(line):
                 pending.append((current, unit, line))
 
-        analyses = self.analyzer.analyze_detailed_many(
-            [item[1] for item in pending]
-        )
+        analyses = self.analyzer.analyze_detailed_many([item[1] for item in pending])
 
         for (section, unit, source_line), analysis in zip(pending, analyses):
             reading = analysis.reading or unit
@@ -183,9 +181,7 @@ class LyricParser:
 
             word = LyricWord(
                 text=unit,
-                morphemes=[
-                    LyricMorpheme(token=synthetic, phonemes=phonemes)
-                ],
+                morphemes=[LyricMorpheme(token=synthetic, phonemes=phonemes)],
                 reading_override=reading,
             )
 
