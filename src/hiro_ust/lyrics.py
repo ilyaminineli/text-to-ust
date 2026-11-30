@@ -81,17 +81,17 @@ class LyricWord:
             if not m.is_punctuation
         ]
         if any(
-            pos.startswith(("助詞", "助動詞"))
-            or pos in {"particle", "auxiliary", "auxiliary verb"}
-            for pos in positions
-        ):
-            return "function"
-        if any(
             pos.startswith(("名詞", "動詞", "形容詞", "副詞"))
             or pos in {"noun", "verb", "adjective", "adverb"}
             for pos in positions
         ):
             return "content"
+        if any(
+            pos.startswith(("助詞", "助動詞"))
+            or pos in {"particle", "auxiliary", "auxiliary verb"}
+            for pos in positions
+        ):
+            return "function"
         return "neutral"
 
 
