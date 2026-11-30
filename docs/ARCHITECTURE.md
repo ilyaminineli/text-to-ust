@@ -40,7 +40,7 @@ Contains static data used by the converter and melody code, including mora mappi
 
 ### `lyrics.py`
 
-Splits input into section headings and whitespace-separated lyric units, sends the units for reading analysis, and attaches the resulting phonemes. The current parser creates one lyric word per whitespace-separated unit.
+Splits input into section headings, original lyric lines, and whitespace-separated lyric units. It analyzes each unit but keeps the words together on their source line. When analyzer token readings are complete, their surface forms, readings, lemmas, POS tags, and phonemes are preserved for the structure inspector; otherwise the parser falls back to the whole-unit reading.
 
 ### `melody/`
 
@@ -66,7 +66,7 @@ The processor creates fresh seeded melody, timing, and quarter-tone random gener
 
 ## Japanese lyric handling
 
-The parser accepts section headings in square brackets and splits lyric lines at whitespace. Each resulting unit is sent to the Japanese analyzer. Its reading is then passed to the mora-aware phonemizer.
+The parser accepts section headings in square brackets. It keeps each source line as a `LyricLine` and splits that line into whitespace-separated `LyricWord` units. Each unit is sent to the Japanese analyzer; its morphemes are preserved when their readings match the complete unit reading.
 
 ```text
 lyric unit
@@ -88,7 +88,7 @@ Important Japanese units include:
 - moraic nasal: `ん`
 - long-vowel mark: `ー`
 
-Punctuation is retained in the parsed lyric data. The current processor filters punctuation out of the phoneme list before writing notes; punctuation does not yet determine rests or expression.
+Punctuation is retained in the parsed lyric data. The processor filters punctuation out before writing notes. It inserts a short pause between words and a longer pause between input lines, but punctuation does not yet change those pauses or expression.
 
 ## Phrase engine
 
@@ -127,6 +127,8 @@ The checked-in regression suite covers:
 - repeated fixed-seed generation
 - quarter-tone serialization in UST and USTX
 - USTX phoneme timing offsets and Japanese vowel detection
+- analyzer morpheme/POS preservation
+- original line grouping and word-versus-line pause timing
 
 Run it with:
 
