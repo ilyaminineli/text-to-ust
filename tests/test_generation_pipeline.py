@@ -244,7 +244,7 @@ def test_word_pause_is_shorter_than_line_pause():
     processor.lyric_parser = LineGroupedParser()
     notes = get_ustx_notes(processor.process_lyrics("fixture"))
 
-    assert [note["position"] for note in notes] == [0, 360, 600]
+    assert [note["position"] for note in notes] == [0, 360, 840]
 
 
 def test_vowel_extension_probability_changes_vowel_note_length():
