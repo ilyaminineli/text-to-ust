@@ -136,8 +136,7 @@ class LyricParser:
             raise ValueError("lyrics must be a non-empty string")
 
         sections: list[LyricSection] = []
-        current = LyricSection("Main")
-        sections.append(current)
+        current: LyricSection | None = None
         pending: list[tuple[LyricLine, str]] = []
 
         for raw in text.splitlines():
@@ -153,6 +152,9 @@ class LyricParser:
             units = self._split_units(line)
             if not units:
                 continue
+            if current is None:
+                current = LyricSection("Main")
+                sections.append(current)
             punctuation = (
                 line[-1:] if line.endswith(tuple("。、！？!?…")) else ""
             )
@@ -221,6 +223,9 @@ class LyricParser:
                 reading_override=reading,
             )
             lyric_line.words.append(word)
+
+        if not sections:
+            sections.append(LyricSection("Main"))
 
         return LyricDocument(
             sections=sections,
