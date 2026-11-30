@@ -281,6 +281,24 @@ class USTXWriter:
         if self.tempo <= 0:
             raise ValueError("USTX tempo must be positive")
 
+    def set_note_vibrato(self, note_index, vibrato):
+        """Apply a validated per-note USTX vibrato directive."""
+        index = int(note_index)
+        if not 0 <= index < len(self.notes):
+            raise IndexError("vibrato note index is out of range")
+        duration = int(self.notes[index]["duration"])
+        values = {
+            "length": max(0, min(duration, int(vibrato.get("length", 0)))),
+            "period": max(50, min(500, int(vibrato.get("period", 160)))),
+            "depth": max(0, min(100, int(vibrato.get("depth", 0)))),
+            "in": max(0, int(vibrato.get("in", 0))),
+            "out": max(0, int(vibrato.get("out", 0))),
+            "shift": max(-100, min(100, int(vibrato.get("shift", 0)))),
+            "drift": max(0, min(100, int(vibrato.get("drift", 0)))),
+            "vol_link": max(0, min(100, int(vibrato.get("vol_link", 0)))),
+        }
+        self.notes[index]["vibrato"] = values
+
     def add_curve(self, abbr, xs, ys):
         """Append a validated voice-part expression curve."""
         expression = EXPRESSIONS.get(str(abbr))
