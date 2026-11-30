@@ -241,6 +241,8 @@ class PhraseMelodyEngine:
             max(0.0, self.policy.step_probability),
             max(0.0, self.policy.leap_probability),
         )
+        if not any(category_weights):
+            category_weights = (0.12, 0.72, 0.16)
 
         for _ in range(1, length):
             current = pool[index]
