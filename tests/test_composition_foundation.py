@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+import sys
+from types import ModuleType, SimpleNamespace
+
+import mido
+import pytest
+import yaml
+
+from hiro_ust.analysis.midi_export import write_midi
+from hiro_ust.composition.harmony import HarmonyPlanner
+from hiro_ust.composition.rhythm import RhythmPlanner
+from hiro_ust.config import GeneratorConfig
+from hiro_ust.core import HiroUSTProcessor
+from hiro_ust.generator import USTWriter
+from hiro_ust.generator.ustx_writer import USTXWriter
+from hiro_ust.language.japanese import OpenJTalkAnalyzer
+from hiro_ust.score import Score, ScoreNote, ScoreSection, TimeSignature, TickTimeline
+
+
+def test_time_signature_calculates_compound_meter_bar_and_beat_lengths():
+    meter = TimeSignature(6, 8)
+
+    assert meter.ticks_per_beat(480) == 240
+    assert meter.ticks_per_bar(480) == 1440
+
+
+def test_time_signature_rejects_non_power_of_two_denominator():
+    with pytest.raises(ValueError, match="power of two"):
+        TimeSignature(4, 6)
+
+
+def test_timeline_locates_tick_in_bar_and_quantizes():
+    timeline = TickTimeline(480, TimeSignature(4, 4))
+
+    position = timeline.locate(2400)
+
+    assert (position.bar, position.beat, position.tick_in_beat) == (2, 2, 0)
+    assert timeline.quantize(245, 60) == 240
+    assert timeline.next_bar(1920, inclusive=True) == 1920
+    assert timeline.next_bar(1920) == 3840
+
+
+def test_rhythm_planner_preserves_phrase_total_and_word_pause():
+    planner = RhythmPlanner(seed=17)
+    plan = planner.plan(
+        [240, 60, 240, 180],
+        start_tick=420,
+        accent_indices=[2],
+        pause_before={2: 120},
+        fixed_durations={1: 60},
+    )
+
+    assert plan.total_ticks == plan.target_ticks
+    assert sum(note.duration for note in plan.notes) == plan.target_ticks
+    assert plan.notes[0].position == 420
+    assert plan.notes[1].duration == 60
+    assert plan.notes[2].position == plan.notes[1].end_tick + 120
+    assert plan.notes[2].accent is True
+    assert all(note.duration > 0 for note in plan.notes)
+
+
+def test_rhythm_planner_is_reproducible_for_a_fixed_seed():
+    desired = [213, 248, 232, 267, 194, 301]
+    first = RhythmPlanner(seed=991).plan(
+        desired, accent_indices=[2, 4], pause_before={2: 120}
+    )
+    second = RhythmPlanner(seed=991).plan(
+        desired, accent_indices=[2, 4], pause_before={2: 120}
+    )
+
+    assert first == second
+
+
+def test_score_rejects_overlapping_monophonic_notes():
+    score = Score(
+        name="overlap",
+        notes=[
+            ScoreNote(0, 480, 60, "あ"),
+            ScoreNote(400, 240, 62, "い"),
+        ],
+    )
+
+    with pytest.raises(ValueError, match="overlap"):
+        score.validate()
+
+
+def test_score_accepts_section_and_note_timeline():
+    score = Score(
+        name="test",
+        meter=TimeSignature(3, 4),
+        notes=[
+            ScoreNote(0, 240, 60, "あ"),
+            ScoreNote(240, 240, 62, "い"),
+        ],
+        sections=[ScoreSection("Verse", 0, 480, 0, "verse")],
+    )
+
+    score.validate()
+    assert score.ticks_per_bar == 1440
+    assert score.duration_ticks == 480
+
+
+def test_harmony_planner_builds_roman_numeral_chord_events():
+    planner = HarmonyPlanner()
+    plan = planner.plan_progression(
+        "C",
+        "major",
+        ["I", "V", "vi", "IV"],
+        ticks_per_bar=1920,
+    )
+
+    assert len(plan.events) == 4
+    assert plan.events[0].pitch_classes == (0, 4, 7)
+    assert plan.chord_at(0) == plan.events[0]
+    assert plan.chord_at(1920) == plan.events[1]
+    assert plan.pitch_class_role(64, 0) == "chord_tone"
+    assert plan.pitch_class_role(61, 0) == "non_chord_tone"
+
+
+def test_harmony_planner_derives_key_signature_accidentals():
+    assert HarmonyPlanner.key_signature_sharps("G", "major") == 1
+    assert HarmonyPlanner.key_signature_sharps("F", "major") == -1
+
+
+def test_ustx_writer_serializes_key_signature_and_meter_with_ruamel():
+    writer = USTXWriter(
+        "metadata",
+        120,
+        key=1,
+        beat_per_bar=3,
+        beat_unit=4,
+    )
+    writer.add_note(
+        length=480,
+        lyric="あ",
+        note_num=67,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+
+    project = yaml.safe_load(writer.finalize())
+
+    assert project["key"] == 1
+    assert project["beat_per_bar"] == 3
+    assert project["beat_unit"] == 4
+    assert project["voice_parts"][0]["duration"] == 480
+
+
+def test_classic_ust_writer_exposes_the_same_tick_position():
+    writer = USTWriter("timeline", 120)
+    writer.add_note(
+        length=240,
+        lyric="あ",
+        note_num=60,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+    writer.add_rest(120)
+    writer.add_small_tsu(60, length=60)
+
+    assert writer.position == 420
+
+
+def test_midi_export_writes_tempo_meter_and_note_events(tmp_path):
+    score = Score(
+        name="midi",
+        tempo=100,
+        meter=TimeSignature(3, 4),
+        notes=[
+            ScoreNote(0, 480, 60, "あ"),
+            ScoreNote(600, 240, 64, "い"),
+        ],
+    )
+    path = tmp_path / "midi.mid"
+
+    midi = write_midi(score, path)
+    reopened = mido.MidiFile(path)
+
+    assert path.exists()
+    assert midi.ticks_per_beat == 480
+    assert reopened.tracks[0][0].type == "set_tempo"
+    assert any(
+        message.type == "time_signature"
+        and message.numerator == 3
+        and message.denominator == 4
+        for message in reopened.tracks[0]
+    )
+    assert len([m for m in reopened.tracks[0] if m.type == "note_on"]) == 2
+
+
+def test_openjtalk_adapter_exposes_pronunciation_and_accent_features(monkeypatch):
+    fake = ModuleType("pyopenjtalk")
+    fake.g2p = lambda text, kana=False: "カナ" if kana else "k a n a"
+    fake.run_frontend = lambda text: [
+        {
+            "string": text,
+            "pron": "カナ",
+            "acc": 1,
+            "mora_size": 2,
+        }
+    ]
+    monkeypatch.setitem(sys.modules, "pyopenjtalk", fake)
+
+    reading = OpenJTalkAnalyzer().analyze("かな")
+
+    assert reading.kana == "カナ"
+    assert reading.phonemes == ("k", "a", "n", "a")
+    assert reading.tokens[0].accent == 1
+    assert reading.tokens[0].mora_count == 2
+
+
+def test_processor_builds_canonical_score_and_meter_aware_ustx():
+    class Word:
+        phonemes = ["a", "ka", "i"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = "。"
+
+    class Section:
+        name = "Verse 1"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            meter_numerator=3,
+            meter_denominator=4,
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    output = processor.process_lyrics("fixture", output_format="ustx")
+    project = yaml.safe_load(output)
+
+    assert processor.last_score is not None
+    assert processor.last_score.meter == TimeSignature(3, 4)
+    assert processor.last_score.ticks_per_bar == 1440
+    assert len(processor.last_score.notes) == 3
+    assert processor.last_score.sections[0].family == "verse"
+    assert project["beat_per_bar"] == 3
+    assert project["beat_unit"] == 4
+    assert project["key"] == 0
+
+
+def test_processor_can_also_build_the_canonical_score_for_classic_ust():
+    class Word:
+        phonemes = ["a", "i"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = ""
+
+    class Section:
+        name = "Main"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(length_var=0, stretch_prob=0)
+    )
+    processor.lyric_parser = Parser()
+    output = processor.process_lyrics("fixture", output_format="ust")
+
+    assert "[#TRACKEND]" in output
+    assert processor.last_score is not None
+    assert processor.last_score.duration_ticks == 480
