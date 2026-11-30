@@ -107,6 +107,8 @@ class HiroUSTProcessor:
             step_probability=step_probability,
             repeat_probability=repeat_probability,
             leap_probability=leap_probability,
+            max_step_interval=int(settings.get("leap", 2)),
+            max_large_interval=int(settings.get("large_leap", settings.get("leap", 2))),
         )
         return PhraseMelodyEngine(
             seed=self.config.seed,
