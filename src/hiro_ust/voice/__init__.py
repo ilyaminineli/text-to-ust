@@ -10,6 +10,7 @@ Components:
 """
 
 from .key_roots import KEY_ROOTS
+from .profile import VocalProfile
 from .presets import (
     build_preset_from_app,
     apply_preset_to_app,
@@ -48,6 +49,7 @@ def get_voice_roots():
 
 __all__ = [
     "KEY_ROOTS",
+    "VocalProfile",
     "ENVELOPE_PRESETS",
     "MoraAnalyzer",
     "AccentAnalyzer",
