@@ -5,6 +5,9 @@ import yaml
 
 from hiro_ust.config import GeneratorConfig
 from hiro_ust.core import HiroUSTProcessor
+from hiro_ust.analyzer.japanese import AnalyzerToken, JapaneseAnalysis
+from hiro_ust.converter import Phonemizer
+from hiro_ust.lyrics import LyricParser
 from hiro_ust.generator import USTWriter
 from hiro_ust.generator.ustx_writer import USTXWriter, _is_vowel
 from hiro_ust.melody import SCALES
@@ -94,6 +97,59 @@ def test_melodic_movement_preset_changes_leap_probability():
     wild = HiroUSTProcessor(GeneratorConfig(intone_level="Wild (5)"))
 
     assert tight.melody.policy.leap_probability < wild.melody.policy.leap_probability
+
+
+def test_lyric_parser_preserves_analyzer_morphemes_and_pos():
+    class FixtureAnalyzer:
+        backend = "fixture"
+
+        def analyze_detailed_many(self, texts):
+            assert texts == ["心の"]
+            tokens = (
+                AnalyzerToken(
+                    surface="心",
+                    reading="ココロ",
+                    lemma="心",
+                    normalized="心",
+                    pos="名詞",
+                    pos_detail="一般",
+                    start=0,
+                    end=1,
+                    kanji=True,
+                    kana=False,
+                    punctuation=False,
+                ),
+                AnalyzerToken(
+                    surface="の",
+                    reading="ノ",
+                    lemma="の",
+                    normalized="の",
+                    pos="助詞",
+                    pos_detail="格助詞",
+                    start=1,
+                    end=2,
+                    kanji=False,
+                    kana=True,
+                    punctuation=False,
+                ),
+            )
+            return [
+                JapaneseAnalysis(
+                    text="心の",
+                    reading="こころの",
+                    spaced="心 の",
+                    furigana="心(こころ)の",
+                    tokens=tokens,
+                )
+            ]
+
+    document = LyricParser(analyzer=FixtureAnalyzer()).parse("心の", Phonemizer())
+    word = document.sections[0].lines[0].words[0]
+
+    assert document.morpheme_count == 2
+    assert document.kanji_word_count == 1
+    assert [m.pos for m in word.morphemes] == ["名詞", "助詞"]
+    assert word.phonemes == ["ko", "ko", "ro", "no"]
 
 
 def test_melodic_movement_preset_changes_stepwise_output():
