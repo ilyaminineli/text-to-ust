@@ -87,25 +87,25 @@ class GenerationDialog(QDialog):
         self.seed = QSpinBox()
         self.seed.setRange(0, 2_147_483_647)
         self.seed.setValue(owner.seed.value())
-        self.motifs = QCheckBox("Use motifs")
+        self.motifs = QCheckBox("Reuse interval patterns")
         self.motifs.setChecked(owner.use_motifs.isChecked())
-        self.phrase = QCheckBox("Phrase-aware melody")
+        self.phrase = QCheckBox("Phrase-based melody")
         self.phrase.setChecked(owner.lyrical_mode.isChecked())
-        self.quarter = QCheckBox("Quarter-tone expression")
+        self.quarter = QCheckBox("Quarter-tone mode")
         self.quarter.setChecked(owner.quartertone.isChecked())
         self.output = QComboBox()
         self.output.addItems(["ustx", "ust"])
         self.output.setCurrentText(owner.output_format.currentText())
 
         form.addRow("Tempo", self.tempo)
-        form.addRow("Root MIDI", self.root)
+        form.addRow("Root note (MIDI)", self.root)
         form.addRow("Scale", self.scale)
-        form.addRow("Vocal low", self.range_low)
-        form.addRow("Vocal high", self.range_high)
-        form.addRow("Base length", self.base)
-        form.addRow("Length variation", self.length)
-        form.addRow("Stretch probability", self.stretch)
-        form.addRow("Seed", self.seed)
+        form.addRow("Lowest note (MIDI)", self.range_low)
+        form.addRow("Highest note (MIDI)", self.range_high)
+        form.addRow("Base note length (ticks)", self.base)
+        form.addRow("Note-length variation", self.length)
+        form.addRow("Vowel extension probability", self.stretch)
+        form.addRow("Random seed", self.seed)
         form.addRow(self.motifs)
         form.addRow(self.phrase)
         form.addRow(self.quarter)
@@ -298,7 +298,7 @@ class HiroMainWindow(QMainWindow):
         a = QAction("Generation Settings…", self)
         a.triggered.connect(self.open_generation_settings)
         m.addAction(a)
-        a = QAction("Randomize Seed", self)
+        a = QAction("New Random Seed", self)
         a.triggered.connect(self.randomize_seed)
         m.addAction(a)
         return m
@@ -316,7 +316,7 @@ class HiroMainWindow(QMainWindow):
     def _view_menu(self):
         m = QMenu(self)
         self.toggle_lyrics_action = self.lyrics_dock.toggleViewAction()
-        self.toggle_lyrics_action.setText("Lyrics Drawer")
+        self.toggle_lyrics_action.setText("Lyrics")
         m.addAction(self.toggle_lyrics_action)
         self.toggle_inspector_action = self.inspector_dock.toggleViewAction()
         self.toggle_inspector_action.setText("Inspector")
@@ -328,7 +328,7 @@ class HiroMainWindow(QMainWindow):
         a = QAction("Load Example", self)
         a.triggered.connect(self.load_example)
         m.addAction(a)
-        a = QAction("Debug Structure JSON", self)
+        a = QAction("Show Structure JSON", self)
         a.triggered.connect(self.show_debug_structure)
         m.addAction(a)
         return m
@@ -371,8 +371,8 @@ class HiroMainWindow(QMainWindow):
         try:
             p = self._make_processor()
             doc = p.lyric_parser.parse(lyrics, p.phonemizer)
-            self.analysis_summary = f"{doc.analyzer_backend} · {doc.word_count} units · {doc.morpheme_count} tokens · {doc.kanji_word_count} Kanji units"
-            self._set_status("Analysis complete")
+            self.analysis_summary = f"{doc.analyzer_backend} · {doc.word_count} lyric units · {doc.morpheme_count} morphemes · {doc.kanji_word_count} units with kanji"
+            self._set_status("Lyrics analyzed")
             return True
         except Exception as exc:
             QMessageBox.critical(self, self.APP_NAME, f"{type(exc).__name__}: {exc}")
@@ -397,7 +397,7 @@ class HiroMainWindow(QMainWindow):
                 notes_from_output(self.last_output, self.last_output_format)
             )
             self._set_status(
-                f"Generated · {len(self.melody_preview.piano_roll.notes)} notes"
+                f"Generated {len(self.melody_preview.piano_roll.notes)} notes"
             )
         except Exception as exc:
             QMessageBox.critical(self, self.APP_NAME, f"{type(exc).__name__}: {exc}")
@@ -489,11 +489,11 @@ class HiroMainWindow(QMainWindow):
     def load_example(self):
         self.lyrics_edit.setPlainText(EXAMPLE_LYRICS)
         self.project_edit.setText("hiro_example")
-        self._set_status("Example loaded")
+        self._set_status("Example lyrics loaded")
 
     def randomize_seed(self):
         self.seed.setValue(random.randint(0, 2_147_483_647))
-        self._set_status(f"Seed: {self.seed.value()}")
+        self._set_status(f"Random seed: {self.seed.value()}")
 
     def open_lyrics(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -552,7 +552,7 @@ class HiroMainWindow(QMainWindow):
             self.melody_synth.play(
                 self.melody_preview.piano_roll.notes, self.tempo.value()
             )
-            self._set_status("Playing melody")
+            self._set_status("Playing preview")
         except Exception as exc:
             QMessageBox.warning(self, self.APP_NAME, str(exc))
 
@@ -562,7 +562,7 @@ class HiroMainWindow(QMainWindow):
             return
         try:
             self.melody_synth.play(notes, self.tempo.value(), self.melody_selection)
-            self._set_status("Playing selection")
+            self._set_status("Playing selected notes")
         except Exception as exc:
             QMessageBox.warning(self, self.APP_NAME, str(exc))
 
