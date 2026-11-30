@@ -1,0 +1,3 @@
+# Complete installation, including optional Japanese and audio-analysis adapters.
+-r requirements.txt
+-r requirements-analysis.txt
