@@ -51,6 +51,7 @@ class GeneratorConfig:
     rhythm_grid: int = 60
     meter_aware_rhythm: bool = True
     melody_optimization_enabled: bool = True
+    expression_planning_enabled: bool = True
     max_preferred_leap: int = 7
     comfortable_range_low: int | None = None
     comfortable_range_high: int | None = None
@@ -76,6 +77,7 @@ class GeneratorConfig:
         self.rhythm_grid = int(self.rhythm_grid)
         self.meter_aware_rhythm = bool(self.meter_aware_rhythm)
         self.melody_optimization_enabled = bool(self.melody_optimization_enabled)
+        self.expression_planning_enabled = bool(self.expression_planning_enabled)
         self.max_preferred_leap = int(self.max_preferred_leap)
         if self.comfortable_range_low is not None:
             self.comfortable_range_low = int(self.comfortable_range_low)
