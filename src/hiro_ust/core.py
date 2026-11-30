@@ -6,7 +6,7 @@ import random
 import re
 from dataclasses import replace
 
-from .composition import MelodyConstraintOptimizer, RhythmPlanner
+from .composition import MelodyConstraintOptimizer, PhraseMotifMemory, RhythmPlanner
 from .composition.harmony import HarmonyPlanner
 from .config import GeneratorConfig, HiroConfig
 from .converter import HiroUSTGenerator, Phonemizer
@@ -31,6 +31,8 @@ class HiroUSTProcessor:
         self.lyric_parser = LyricParser()
         self.melody = self._create_melody_engine()
         self.pitch_optimizer = MelodyConstraintOptimizer(seed=self.config.seed)
+        self.motif_memory = PhraseMotifMemory()
+        self.last_motif_events = ()
         self.harmony_plan = None
         self.last_expression_plan: ExpressionPlan | None = None
         self.last_score: Score | None = None
@@ -55,6 +57,8 @@ class HiroUSTProcessor:
             raise ValueError("output_format must be 'ust' or 'ustx'")
         doc = self.lyric_parser.parse(lyrics, self.phonemizer)
         self.melody = self._create_melody_engine()
+        self.motif_memory = PhraseMotifMemory()
+        self.last_motif_events = ()
         rng = random.Random(self.config.seed + 17)
         pitch_rng = random.Random(self.config.seed + 31)
         meter = TimeSignature(
@@ -281,6 +285,31 @@ class HiroUSTProcessor:
                         cursor += pause_before.get(note_index, 0)
                         note_positions.append(cursor)
                         cursor += note_length
+
+                motif_application = self.motif_memory.apply(
+                    line_phonemes,
+                    pitches,
+                    note_lengths,
+                    role=form_context.role,
+                    root=self.config.effective_root_key,
+                    scale=scale,
+                    low=self.config.range_low,
+                    high=self.config.range_high,
+                    grid_ticks=self.config.rhythm_grid,
+                    enabled=self.config.use_motifs,
+                )
+                pitches = list(motif_application.pitches)
+                note_lengths = list(motif_application.durations)
+                self.last_motif_events = tuple(self.motif_memory.events)
+
+                # Motif recall may change note lengths; refresh positions before
+                # any optional phrase-level harmonic pitch optimization.
+                note_positions = []
+                cursor = writer.position
+                for note_index, note_length in enumerate(note_lengths):
+                    cursor += pause_before.get(note_index, 0)
+                    note_positions.append(cursor)
+                    cursor += note_length
 
                 if (
                     self.config.melody_optimization_enabled
