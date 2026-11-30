@@ -25,12 +25,21 @@ class HarmonyPlan:
     mode: str
     ticks_per_bar: int
     events: tuple[HarmonicEvent, ...]
+    loop: bool = False
 
     def chord_at(self, tick: int) -> HarmonicEvent | None:
+        if not self.events or tick < self.events[0].start_tick:
+            return None
+        lookup_tick = int(tick)
+        if self.loop:
+            cycle_start = self.events[0].start_tick
+            cycle_length = self.events[-1].end_tick - cycle_start
+            if cycle_length > 0:
+                lookup_tick = cycle_start + ((lookup_tick - cycle_start) % cycle_length)
         return next(
             (
                 event for event in self.events
-                if event.start_tick <= tick < event.end_tick
+                if event.start_tick <= lookup_tick < event.end_tick
             ),
             None,
         )
@@ -66,6 +75,7 @@ class HarmonyPlanner:
         ticks_per_bar: int,
         bars_per_chord: int = 1,
         start_tick: int = 0,
+        loop: bool = False,
     ) -> HarmonyPlan:
         if not progression:
             raise ValueError("a chord progression must contain at least one chord")
@@ -100,6 +110,7 @@ class HarmonyPlanner:
             mode=normalized_mode,
             ticks_per_bar=int(ticks_per_bar),
             events=tuple(events),
+            loop=bool(loop),
         )
 
     @staticmethod
