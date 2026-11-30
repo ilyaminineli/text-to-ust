@@ -103,8 +103,10 @@ def test_melodic_movement_preset_changes_leap_probability_and_limits():
     assert tight.melody.policy.leap_probability < wild.melody.policy.leap_probability
     assert tight.melody.policy.max_step_interval == 2
     assert tight.melody.policy.max_large_interval == 0
+    assert tight.melody.policy.temperature == 0.32
     assert wild.melody.policy.max_step_interval == 8
     assert wild.melody.policy.max_large_interval == 12
+    assert wild.melody.policy.temperature == 0.90
 
 
 def test_lyric_parser_preserves_original_line_and_word_grouping():
@@ -219,6 +221,20 @@ def test_tight_phrase_intervals_stay_within_the_configured_limit():
     plan = tight.melody.plan_phrase(32, 60)
 
     assert all(abs(interval) <= 2 for interval in plan.intervals)
+
+
+def test_tight_rendered_phrase_respects_the_semitone_limit():
+    tight = HiroUSTProcessor(GeneratorConfig(intone_level="Tight (1)"))
+    plan = tight.melody.plan_phrase(32, 60)
+    notes = tight.melody.render_phrase(
+        plan,
+        root=60,
+        scale=SCALES["Major Pentatonic"],
+        low=48,
+        high=76,
+    )
+
+    assert all(abs(right - left) <= 2 for left, right in zip(notes, notes[1:]))
 
 
 def test_melodic_movement_preset_changes_stepwise_output():
