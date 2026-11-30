@@ -158,7 +158,7 @@ The parser keeps the original lyric lines and groups whitespace-separated units 
 
 Hiro now creates a canonical, format-independent score with explicit MIDI pitches, tick positions, durations, sections, tempo and time signature. The generated score is available as `processor.last_score` to downstream analysis and interchange tools.
 
-The rhythmic allocator uses OR-Tools CP-SAT to fit desired phoneme durations to a quantized phrase duration while respecting fixed short notes and word pauses. The meter and grid are configurable through `GeneratorConfig`:
+The rhythmic allocator uses OR-Tools CP-SAT to fit desired phoneme durations to a quantized phrase duration while respecting fixed short notes and word pauses. The phrase optimizer then applies scale, tessitura, leap, cadence and optional chord-tone constraints. USTX exports also receive a section-aware dynamics curve shaped around phrase arcs and content-word accents. These systems and their settings are configurable through `GeneratorConfig`:
 
 ```python
 from hiro_ust import GeneratorConfig, HiroUSTProcessor
@@ -172,6 +172,7 @@ config = GeneratorConfig(
     max_preferred_leap=7,
     harmony_progression="I, V, vi, IV",
     harmony_mode="auto",
+    expression_planning_enabled=True,
 )
 processor = HiroUSTProcessor(config)
 ustx_text = processor.process_lyrics("[Verse 1]\nこころのうた")
