@@ -662,3 +662,141 @@ def test_generator_config_can_disable_song_level_optimization():
     config = GeneratorConfig(song_optimization_enabled=False)
 
     assert config.song_optimization_enabled is False
+
+
+def test_phrase_motif_memory_reuses_pitch_intervals_and_rhythm_ratios():
+    from hiro_ust.composition import PhraseMotifMemory
+
+    memory = PhraseMotifMemory()
+    first = memory.apply(
+        ["ka", "na", "ta"],
+        [60, 62, 64],
+        [60, 240, 120],
+        role="chorus",
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        low=48,
+        high=84,
+        grid_ticks=60,
+    )
+    second = memory.apply(
+        ["ka", "na", "ta"],
+        [64, 65, 67],
+        [180, 120, 120],
+        role="chorus",
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        low=48,
+        high=84,
+        grid_ticks=60,
+    )
+
+    assert first.reused is False
+    assert first.transform == "recorded"
+    assert second.reused is True
+    assert second.durations == (60, 240, 120)
+    assert tuple(
+        pitch - second.pitches[0] for pitch in second.pitches
+    ) == (0, 2, 4)
+
+
+def test_final_chorus_motif_return_transposes_and_augments_rhythm():
+    from hiro_ust.composition import PhraseMotifMemory
+
+    memory = PhraseMotifMemory(final_chorus_shift=3, final_augmentation=1.08)
+    memory.apply(
+        ["o", "chi", "ru"],
+        [60, 62, 64],
+        [120, 240, 120],
+        role="chorus",
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        low=48,
+        high=84,
+    )
+    final = memory.apply(
+        ["o", "chi", "ru"],
+        [67, 69, 71],
+        [120, 240, 120],
+        role="final_chorus",
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        low=48,
+        high=84,
+    )
+
+    assert final.reused is True
+    assert final.transform == "transposed_augmented"
+    assert sum(final.durations) == 540
+    assert all(48 <= pitch <= 84 for pitch in final.pitches)
+
+
+def test_phrase_motif_memory_preserves_small_tsu_as_a_short_note():
+    from hiro_ust.composition import PhraseMotifMemory
+
+    memory = PhraseMotifMemory()
+    memory.apply(
+        ["a", "っ", "ta"],
+        [60, 60, 62],
+        [120, 60, 240],
+        role="verse",
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        low=48,
+        high=84,
+    )
+    returned = memory.apply(
+        ["a", "っ", "ta"],
+        [62, 60, 64],
+        [240, 60, 120],
+        role="verse",
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        low=48,
+        high=84,
+    )
+
+    assert returned.durations[1] == 60
+    assert sum(returned.durations) == 420
+
+
+def test_processor_records_and_reuses_a_repeated_final_chorus_lyric():
+    class Word:
+        phonemes = ["o", "chi", "ru"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = ""
+
+    class Section:
+        def __init__(self, name):
+            self.name = name
+            self.lines = [Line()]
+
+    class Document:
+        sections = [Section("Chorus"), Section("Final Chorus")]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            use_motifs=True,
+            melody_optimization_enabled=False,
+            song_optimization_enabled=False,
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    processor.process_lyrics("fixture", output_format="ustx")
+
+    assert len(processor.last_motif_events) == 2
+    assert processor.last_motif_events[0].transform == "recorded"
+    assert processor.last_motif_events[1].reused is True
+    assert processor.last_motif_events[1].transform == "transposed_augmented"
+    assert sum(processor.last_motif_events[1].durations) > sum(
+        processor.last_motif_events[0].durations
+    )
