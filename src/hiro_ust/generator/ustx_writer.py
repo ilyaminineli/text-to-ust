@@ -383,7 +383,7 @@ class USTXWriter:
         del envelope, pbw, flags, bpm
         length = max(60, min(1920, int(length)))
         pitch = float(note_num)
-        tone = int(max(21, min(108, round(pitch))))
+        tone = int(max(0, min(127, round(pitch))))
         tuning = int(round((pitch - tone) * 100))
         rng = _stable_rng(self.position, str(lyric), tone)
 
