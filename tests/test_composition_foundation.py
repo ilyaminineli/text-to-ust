@@ -681,7 +681,7 @@ def test_phrase_motif_memory_reuses_pitch_intervals_and_rhythm_ratios():
     )
     second = memory.apply(
         ["ka", "na", "ta"],
-        [64, 65, 67],
+        [65, 66, 67],
         [180, 120, 120],
         role="chorus",
         root=60,
