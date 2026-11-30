@@ -168,13 +168,17 @@ config = GeneratorConfig(
     meter_denominator=4,
     rhythm_grid=60,
     meter_aware_rhythm=True,
+    melody_optimization_enabled=True,
+    max_preferred_leap=7,
+    harmony_progression="I, V, vi, IV",
+    harmony_mode="auto",
 )
 processor = HiroUSTProcessor(config)
-ustx_text = processor.process_lyrics("[Verse 1]\\nこころのうた")
+ustx_text = processor.process_lyrics("[Verse 1]\nこころのうた")
 score = processor.last_score
 ```
 
-The harmony module can plan Roman-numeral progressions and expose chord tones at any tick. This is a composition API foundation: harmonic events are not yet connected to the default melody candidate scoring. See [the composition roadmap](docs/COMPOSITION_ENGINE_ROADMAP.md) for implemented milestones and remaining work.
+When a Roman-numeral progression is configured, timed chord events feed the melody optimizer as a soft chord-tone preference. The optimizer keeps the phrase engine's contour as its starting point, then uses CP-SAT to improve tessitura, melodic leaps, chord alignment and planned cadences. Comfortable range and preferred leap size can be configured independently from the absolute MIDI range. Harmony remains optional; without a progression, the optimizer still applies scale, range and voice-leading constraints. See [the composition roadmap](docs/COMPOSITION_ENGINE_ROADMAP.md) for the implemented milestones and remaining work.
 
 MIDI export is available from a generated canonical score:
 
