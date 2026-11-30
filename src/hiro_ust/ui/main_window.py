@@ -429,7 +429,7 @@ class HiroMainWindow(QMainWindow):
         doc = p.lyric_parser.parse(self.lyrics_edit.toPlainText().strip(), p.phonemizer)
         table = QTableWidget(0, 6)
         table.setHorizontalHeaderLabels(
-            ["Surface", "Reading", "POS", "Unit", "Flags", "Phonemes"]
+            ["Surface", "Reading", "POS", "Morpheme breakdown", "Flags", "Phonemes"]
         )
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         for section in doc.sections:
@@ -441,7 +441,7 @@ class HiroMainWindow(QMainWindow):
                         word.text,
                         word.reading,
                         "/".join(m.pos for m in word.morphemes if m.pos) or "—",
-                        word.text,
+                        word.structure,
                         "KANJI" if word.kanji_count else "KANA",
                         " ".join(word.phonemes) or "—",
                     ]
