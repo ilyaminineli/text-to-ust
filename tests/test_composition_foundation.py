@@ -254,6 +254,8 @@ def test_processor_builds_canonical_score_and_meter_aware_ustx():
     assert project["beat_per_bar"] == 3
     assert project["beat_unit"] == 4
     assert project["key"] == 0
+    assert project["voice_parts"][0]["curves"]
+    assert project["voice_parts"][0]["curves"][0]["abbr"] == "dyn"
 
 
 def test_processor_can_also_build_the_canonical_score_for_classic_ust():
@@ -424,3 +426,95 @@ def test_ustx_key_metadata_uses_the_actual_scale_tonic():
 
     assert processor.last_score.key_signature == "G major"
     assert project["key"] == 1
+
+
+def test_ustx_writer_validates_and_serializes_part_expression_curves():
+    writer = USTXWriter("curves", 120)
+    writer.add_note(
+        length=480,
+        lyric="あ",
+        note_num=60,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+    writer.add_curve("dyn", [0, 240, 480], [-8, 2, -6])
+    project = yaml.safe_load(writer.finalize())
+
+    assert project["voice_parts"][0]["curves"] == [
+        {"abbr": "dyn", "xs": [0, 240, 480], "ys": [-8, 2, -6]}
+    ]
+
+
+def test_ustx_writer_rejects_invalid_expression_curve_positions():
+    writer = USTXWriter("invalid-curves", 120)
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        writer.add_curve("dyn", [0, 240, 240], [-8, 2, -6])
+
+    with pytest.raises(ValueError, match="between"):
+        writer.add_curve("dyn", [0, 240], [-241, 2])
+
+
+def test_expression_planner_creates_a_bounded_section_dynamics_arc():
+    from hiro_ust.vocal import VocalExpressionPlanner
+
+    score = Score(
+        name="expression",
+        notes=[
+            ScoreNote(0, 240, 60, "あ", section_index=0, line_index=0, accent=True),
+            ScoreNote(240, 240, 62, "い", section_index=0, line_index=0),
+            ScoreNote(480, 240, 64, "う", section_index=0, line_index=0),
+            ScoreNote(720, 240, 67, "え", section_index=0, line_index=1, accent=True),
+        ],
+        sections=[
+            ScoreSection(
+                "Chorus", 0, 960, 0, family="chorus", role="final_chorus"
+            )
+        ],
+    )
+
+    plan = VocalExpressionPlanner().plan(score)
+    curve = plan.curves[0]
+
+    assert curve.abbr == "dyn"
+    assert len(curve.xs) == len(curve.ys)
+    assert curve.xs == tuple(sorted(set(curve.xs)))
+    assert all(-24 <= value <= 12 for value in curve.ys)
+    assert max(curve.ys) >= 6
+    assert curve.ys[-1] == 3
+
+
+def test_processor_can_disable_expression_curve_generation():
+    class Word:
+        phonemes = ["a", "i"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = ""
+
+    class Section:
+        name = "Main"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            expression_planning_enabled=False,
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    project = yaml.safe_load(processor.process_lyrics("fixture", output_format="ustx"))
+
+    assert processor.last_expression_plan is None
+    assert project["voice_parts"][0]["curves"] == []
