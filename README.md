@@ -122,7 +122,7 @@ Examples of mora conversion:
 
 The mora trie uses longest-match parsing, so combinations such as `きゃ` are handled as a single unit rather than split into `き` and `ゃ`.
 
-The parser keeps punctuation in the lyric data. The current generation path uses whitespace-separated units to create notes; punctuation-specific rests and expression are not yet implemented.
+The parser keeps the original lyric lines and groups whitespace-separated units under each line. The generator uses a shorter pause between units and a longer pause between lines. Punctuation is retained in the parsed data, but punctuation-specific rests and expression are not yet implemented.
 
 ## Melody and preview
 
