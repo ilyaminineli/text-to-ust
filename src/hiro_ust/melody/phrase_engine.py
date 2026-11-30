@@ -38,6 +38,9 @@ class PhrasePlan:
     length: int
     register: int
     intervals: tuple[int, ...]
+    word_boundaries: tuple[int, ...] = ()
+    word_roles: tuple[str, ...] = ()
+    cadence_strength: float = 0.65
 
 
 class PhraseMelodyEngine:
@@ -120,7 +123,7 @@ class PhraseMelodyEngine:
             for interval in (-magnitude, magnitude)
         ]
 
-        for _ in range(max(1, length - 1)):
+        for _ in range(max(0, length - 1)):
             choice = self.rng.random() * total_weight
             if choice < repeat_weight:
                 step = 0
@@ -134,26 +137,52 @@ class PhraseMelodyEngine:
         return tuple(steps)
 
     def plan_phrase(
-        self, length: int, register: int, contour_bias: float = 0.0
+        self,
+        length: int,
+        register: int,
+        contour_bias: float = 0.0,
+        *,
+        word_boundaries: Sequence[int] = (),
+        word_roles: Sequence[str] = (),
+        cadence_strength: float = 0.65,
     ) -> PhrasePlan:
-        length = max(2, int(length))
+        """Plan one complete lyric line, retaining its internal word boundaries."""
+        length = max(1, int(length))
         contour = self._choose_contour(contour_bias)
+        boundaries = tuple(
+            sorted({int(index) for index in word_boundaries if 0 < int(index) < length})
+        )
+        supplied_roles = list(word_roles)
+        roles = tuple(
+            supplied_roles[i] if i < len(supplied_roles) else "neutral"
+            for i in range(len(boundaries))
+        )
+
+        reusable = [motif for motif in self.motifs if motif]
         if (
             self.use_motifs
-            and self.motifs
+            and reusable
             and self.rng.random() < self.policy.motif_probability
         ):
-            source = self.rng.choice(self.motifs)
-            if len(source) == length - 1:
-                intervals = source
-            else:
-                intervals = tuple(source[i % len(source)] for i in range(length - 1))
+            source = self.rng.choice(reusable)
+            intervals = tuple(source[i % len(source)] for i in range(length - 1))
         else:
             intervals = self._motif(length)
-        if self.use_motifs and intervals not in self.motifs:
+
+        # A motif represents the full line contour, not an isolated word.
+        if self.use_motifs and intervals and intervals not in self.motifs:
             self.motifs.append(intervals)
             self.motifs = self.motifs[-12:]
-        return PhrasePlan(contour, length, int(register), intervals)
+
+        return PhrasePlan(
+            contour=contour,
+            length=length,
+            register=int(register),
+            intervals=intervals,
+            word_boundaries=boundaries,
+            word_roles=roles,
+            cadence_strength=max(0.0, min(1.0, float(cadence_strength))),
+        )
 
     def render_phrase(
         self,
@@ -164,30 +193,57 @@ class PhraseMelodyEngine:
         low: int,
         high: int,
     ) -> list[int]:
+        """Render a complete line as one contour with word-level articulation cues."""
         pool = self._scale_notes(root, scale, low, high)
         if not pool:
-            return [root] * plan.length
+            result = [root] * plan.length
+            self.history.extend(result)
+            return result
 
-        current = min(pool, key=lambda n: abs(n - plan.register))
-        result = []
+        # Connect consecutive lines gently: retain the intended register while
+        # allowing the next phrase to grow out of the previous line's ending.
+        start_target = float(plan.register)
+        if self.history:
+            start_target = 0.78 * start_target + 0.22 * self.history[-1]
+        current = min(pool, key=lambda note: abs(note - start_target))
+        result: list[int] = []
+        roles_at = {
+            boundary: role
+            for boundary, role in zip(plan.word_boundaries, plan.word_roles)
+        }
+        normal_limit = max(1, int(self.policy.max_step_interval))
+        large_limit = max(normal_limit, int(self.policy.max_large_interval))
+
         for i in range(plan.length):
             if i == 0:
                 result.append(current)
                 continue
-            target = (
-                plan.register + (self._contour(plan.contour, i, plan.length) - 0.5) * 10
-            )
+
+            contour_position = self._contour(plan.contour, i, plan.length)
+            target = plan.register + (contour_position - 0.5) * 10
+
+            # Re-attacks at content-word boundaries receive a restrained lift.
+            # Japanese particles/auxiliaries sit lower so grammar remains attached
+            # to the preceding content word rather than sounding like a new peak.
+            role = roles_at.get(i)
+            if role == "content":
+                target += 0.9
+            elif role == "function":
+                target -= 0.55
+            elif i + 1 in roles_at:
+                target -= 0.2
+
             desired = current + plan.intervals[i - 1]
-            normal_limit = max(1, int(self.policy.max_step_interval))
-            large_limit = max(normal_limit, int(self.policy.max_large_interval))
+            planned_interval = abs(plan.intervals[i - 1])
             max_interval = (
-                large_limit
-                if abs(plan.intervals[i - 1]) > normal_limit
-                else normal_limit
+                large_limit if planned_interval > normal_limit else normal_limit
             )
-            allowed = [note for note in pool if abs(note - current) <= max_interval]
+            allowed = [
+                note for note in pool if abs(note - current) <= max_interval
+            ]
             if not allowed:
                 allowed = [current]
+
             scored = sorted(
                 (
                     abs(note - target) + 0.55 * abs(note - desired),
@@ -208,22 +264,24 @@ class PhraseMelodyEngine:
             )[0]
             result.append(current)
 
-        # Cadence: favor the tonic without breaking the selected leap limit.
-        tonic_pc = (int(root) + int(scale[0])) % 12
-        normal_limit = max(1, int(self.policy.max_step_interval))
-        large_limit = max(normal_limit, int(self.policy.max_large_interval))
-        final_interval = (
-            large_limit
-            if plan.intervals[-1] and abs(plan.intervals[-1]) > normal_limit
-            else normal_limit
-        )
-        cadence = [
-            note
-            for note in pool
-            if note % 12 == tonic_pc and abs(note - result[-2]) <= final_interval
-        ]
-        if cadence:
-            result[-1] = min(cadence, key=lambda n: abs(n - result[-2]))
+        # Resolve cadence once, at the end of the complete lyric line. The
+        # punctuation-derived strength controls how firmly the tonic is preferred.
+        if len(result) >= 2 and self.rng.random() < plan.cadence_strength:
+            tonic_pc = (int(root) + int(scale[0])) % 12
+            final_interval = (
+                large_limit
+                if plan.intervals and abs(plan.intervals[-1]) > normal_limit
+                else normal_limit
+            )
+            cadence = [
+                note
+                for note in pool
+                if note % 12 == tonic_pc
+                and abs(note - result[-2]) <= final_interval
+            ]
+            if cadence:
+                result[-1] = min(cadence, key=lambda note: abs(note - result[-2]))
+
         self.history.extend(result)
         return result
 
