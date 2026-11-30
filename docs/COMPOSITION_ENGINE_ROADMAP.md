@@ -49,13 +49,15 @@ Still needed: joint optimization of the entire song rather than one phrase at a 
 
 Extend interval-only motif memory into reusable pitch/rhythm objects. Support exact return, transposition, rhythmic augmentation/diminution, contour-preserving variation, phrase expansion and final-chorus development. Repeated lyrics should be able to reuse an identifiable musical phrase while allowing controlled variation.
 
-### M6 — Vocal expression and rendered-audio validation: initial adapters
+### M6 — Vocal expression and rendered-audio validation: initial dynamics pass implemented
 
-- USTX serialization uses ruamel.yaml.
-- The OpenJTalk adapter exposes pronunciation and available accent/mora fields without silently replacing the existing Kuroshiro/Kuromoji pipeline or changing the Presamp phoneme alphabet.
+- VocalExpressionPlanner builds a bounded part-level dyn curve from section role, phrase arc, content-word accents and section release.
+- USTXWriter validates curve expression IDs, monotonic tick positions and expression ranges before writing the part-level curves list.
+- Expression planning can be disabled with expression_planning_enabled=False.
+- OpenJTalk exposes pronunciation and available accent/mora fields without replacing Kuroshiro/Kuromoji or changing the Presamp phoneme alphabet.
 - analyze_rendered_audio() uses librosa to measure rendered audio duration, RMS, zero-crossing rate, median voiced F0 and voiced-frame ratio.
 
-Still needed: phrase-level dynamics curves, singer-profile-aware articulation, deliberate breath planning, expression-contour generation, UTAU/OpenUtau render automation and reference-based vocal quality checks.
+Still needed: singer-profile-aware articulation and phonetic sustain limits, explicit breath planning, note-level dynamics/velocity shaping, pitch-expression and vibrato planning from phrase roles, UTAU/OpenUtau render automation and reference-based vocal quality checks.
 
 ### M7 — Interchange and validation: initial implementation
 
