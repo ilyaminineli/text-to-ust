@@ -130,9 +130,10 @@ def test_lyric_parser_preserves_original_line_and_word_grouping():
             ]
 
     document = LyricParser(analyzer=FixtureAnalyzer()).parse(
-        "あ い\nう", Phonemizer()
+        "[Verse 1]\nあ い\nう", Phonemizer()
     )
 
+    assert [section.name for section in document.sections] == ["Verse 1"]
     assert len(document.sections[0].lines) == 2
     assert [len(line.words) for line in document.sections[0].lines] == [2, 1]
     assert [line.text for line in document.sections[0].lines] == ["あ い", "う"]
