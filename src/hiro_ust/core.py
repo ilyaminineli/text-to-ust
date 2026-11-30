@@ -151,6 +151,7 @@ class HiroUSTProcessor:
                         section_final=is_section_final,
                         section_cadence_strength=section_plan.cadence_strength,
                         section_cadence_pitch_class=section_plan.cadence_pitch_class,
+                        entry_shift=section_plan.entry_shift,
                     )
 
                 if self.config.quartertone_mode:
