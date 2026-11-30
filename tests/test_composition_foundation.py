@@ -581,7 +581,7 @@ def test_song_optimizer_relaxes_transition_cost_at_phrase_boundaries():
 
     optimizer = MelodyConstraintOptimizer(seed=56)
     result = optimizer.optimize(
-        [48, 76],
+        [51, 73],
         [0, 1920],
         root=60,
         scale=list(range(12)),
