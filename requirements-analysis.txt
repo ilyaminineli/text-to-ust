@@ -1,0 +1,4 @@
+# Optional OpenJTalk and librosa analysis integrations.
+# OpenJTalk builds native extensions and requires a C/C++ compiler, CMake and Cython.
+pyopenjtalk>=0.4.1,<0.5
+librosa>=0.11,<1
