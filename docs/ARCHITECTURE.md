@@ -44,13 +44,15 @@ Splits input into section headings, original lyric lines, and whitespace-separat
 
 ### `melody/`
 
-Contains the phrase melody engine, movement presets, and scale definitions. The processor first creates one `SectionPlan` for each non-empty lyric section. Common heading families (verse, chorus/refrain/hook, pre-chorus, bridge, intro, outro, and interlude) receive distinct register profiles and line-by-line contour arcs. When motif reuse is enabled, each family retains a shared interval theme so repeated chorus headings can recall the same melodic identity. The last sung line in every section receives a stronger register-aware tonic resolution.
+Contains the phrase melody engine, movement presets, and scale definitions. The processor first creates one `FormPlan` for the complete document. It classifies section families and assigns sequence roles, previous/next families, transitions, register shifts, and scale-tone cadence targets. A chorus that returns after a bridge (or is explicitly labelled final) becomes a final-chorus reprise, retaining the chorus theme while receiving a higher register and expanded contour. Sections leading into a chorus or pre-chorus can end on open dominant-oriented scale tones; only the final section receives the whole-song tonic close.
+
+The processor then creates one `SectionPlan` for each non-empty lyric section. Common heading families (verse, chorus/refrain/hook, pre-chorus, bridge, intro, outro, and interlude) receive distinct register profiles and line-by-line contour arcs. When motif reuse is enabled, each family retains a shared interval theme so repeated chorus headings can recall the same melodic identity.
 
 Phrase mode then creates exactly one `PhrasePlan` per non-empty lyric line inside its parent section plan. It flattens that line into one phoneme sequence while retaining each internal word-start index and a POS-derived role (`content`, `function`, or `neutral`). Content-word starts receive a restrained melodic lift; particles and auxiliaries receive a lower target. Word boundaries therefore shape articulation without restarting contour, motif, or cadence.
 
-The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, section register arc, and section-ending resolution, but does not use a phrase contour or shared section motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature.
+The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, section register arc, and form-aware cadence target, but does not use a phrase contour or shared section motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature.
 
-The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending. Punctuation influences non-final line cadence preference, while the final line of a section is guided more strongly toward the tonic.
+The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending. Intermediate section endings can resolve to open scale tones that prepare the following section; the final section is guided to the tonic.
 
 ### `generator/`
 
@@ -96,9 +98,11 @@ Punctuation is retained in the parsed lyric data. The processor filters punctuat
 
 ## Section and phrase planning
 
-A `SectionPlan` stores the section name/family, line-by-line register targets, line contour sequence, and optional shared theme intervals. `Verse 1` and `Verse 2` resolve to the same verse family; `Chorus` and `Chorus 2` resolve to the chorus family. Verse lines develop upward from a lower center, chorus lines occupy a higher register with an internal arc, pre-choruses rise, and bridges/outros contrast or fall. Repeated families reuse their section interval theme when motif reuse is enabled.
+A `FormPlan` stores a `FormSectionPlan` for every non-empty section in document order. Each entry carries the preceding/following section families, transition-in/out labels, register shift, cadence pitch class, and form role such as `final_chorus`. Verse-to-pre-chorus is a build, pre-chorus-to-chorus a lift, chorus-to-verse a release, entry into a bridge a contrast, and bridge-to-final-chorus a return. The final chorus keeps the shared chorus interval theme but is elevated and given a distinct contour arc.
 
-A `PhrasePlan` stores one lyric line's contour, length, register, interval sequence, word-boundary metadata, and section-ending state. The processor first calls `plan_section` once for each non-empty section, then calls `plan_phrase` once for each non-empty `LyricLine`. It passes cumulative word-start indices and POS roles into the phrase plan. The writer still inserts the shorter word gap between serialized word groups, but the pitch sequence is planned as one continuous phrase before those gaps are written. Ordinary line cadences are softer inside a section; the final sung line receives a stronger tonic-directed section cadence. Section and motif memory span one generation call, but not separate generation calls.
+A `SectionPlan` stores the section name/family, line-by-line register targets, line contour sequence, optional shared theme intervals, and its document-level transition context. `Verse 1` and `Verse 2` resolve to the same verse family; repeated chorus headings resolve to the same chorus family. Verse lines develop upward from a lower center, chorus lines occupy a higher register with an internal arc, pre-choruses rise, and bridges/outros contrast or fall. Repeated families reuse their section interval theme when motif reuse is enabled.
+
+A `PhrasePlan` stores one lyric line's contour, length, register, interval sequence, word-boundary metadata, and section-ending state. The processor calls `plan_form` once for the complete document, `plan_section` once for each non-empty section, and `plan_phrase` once for each non-empty `LyricLine`. It passes cumulative word-start indices and POS roles into the phrase plan. The writer still inserts the shorter word gap between serialized word groups, but the pitch sequence is planned as one continuous phrase before those gaps are written. Section-end cadence targets depend on what follows: intermediate sections can close on an open scale tone, while the final section resolves to the tonic. Section and motif memory span one generation call, but not separate generation calls.
 
 ## UST and USTX output
 
@@ -129,8 +133,8 @@ The checked-in regression suite covers:
 - movement-preset probabilities and interval limits
 - phrase and stepwise pitch bounds
 - original line grouping and word-versus-line pause timing
-- one section plan per non-empty lyric section and one line plan per non-empty line
-- verse/chorus register contrast, per-section contour arcs, repeated section-theme identity, and section-ending tonic resolution
+- one document-level form plan, one section plan per non-empty lyric section, and one line plan per non-empty line
+- transition labels for verse/pre-chorus/chorus/bridge/final chorus/outro, recurring themes, expanded final-chorus register, and open-to-closed cadence targets
 - internal POS-aware word boundaries, complete-line motif recurrence, and softened non-final line cadences
 - vowel-extension probability
 - repeated fixed-seed generation
@@ -155,4 +159,4 @@ The current GUI exposes the settings used by the active processor: tempo, root, 
 
 The older `voice`, `flat_mode`, `chord_mode`, and `accent` fields remain in `GeneratorConfig` for compatibility but are not read by the active processor. Preutterance and overlap are passed to classic UST as note fields and to USTX as phoneme deltas. The UTAU envelope string is only used by classic UST.
 
-The next architectural improvement is whole-song form planning: section plans coordinate lines within each section, but do not yet plan the large-scale transitions, key relationships, or thematic return across an entire verse/chorus/bridge sequence.
+The next architectural improvement is harmonic and arrangement-aware support around the monophonic melody: actual chord progression planning, key changes/modulation, and optional backing voices. The current form layer plans transitions and scale-tone cadences, not chords or modulation.
