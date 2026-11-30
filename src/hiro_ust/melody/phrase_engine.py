@@ -304,6 +304,10 @@ class PhraseMelodyEngine:
                 register_shift += 3
             elif transition_in == "return":
                 register_shift += 1
+            register_shift = max(
+                int(low) - int(register),
+                min(int(high) - int(register), register_shift),
+            )
 
             if transition_in == "lift":
                 entry_shift = 1.5
@@ -718,6 +722,7 @@ class PhraseMelodyEngine:
         section_final: bool = False,
         section_cadence_strength: float = 0.96,
         section_cadence_pitch_class: int | None = None,
+        entry_shift: float = 0.0,
     ) -> list[int]:
         """Generate one line note-by-note while honoring its word boundaries."""
         if length <= 0:
@@ -727,7 +732,10 @@ class PhraseMelodyEngine:
             fallback = max(low, min(high, int(root)))
             return [fallback] * length
 
-        index = min(range(len(pool)), key=lambda i: abs(pool[i] - register))
+        start_target = float(register) + float(entry_shift)
+        if self.history:
+            start_target = 0.78 * start_target + 0.22 * self.history[-1]
+        index = min(range(len(pool)), key=lambda i: abs(pool[i] - start_target))
         result = [pool[index]]
         normal_limit = max(1, int(self.policy.max_step_interval))
         large_limit = max(normal_limit, int(self.policy.max_large_interval))
