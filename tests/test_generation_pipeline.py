@@ -104,7 +104,7 @@ def test_lyric_parser_preserves_analyzer_morphemes_and_pos():
         backend = "fixture"
 
         def analyze_detailed_many(self, texts):
-            assert texts == ["心の"]
+            assert texts == ["心の端"]
             tokens = (
                 AnalyzerToken(
                     surface="心",
@@ -132,24 +132,38 @@ def test_lyric_parser_preserves_analyzer_morphemes_and_pos():
                     kana=True,
                     punctuation=False,
                 ),
+                AnalyzerToken(
+                    surface="端",
+                    reading="ハシ",
+                    lemma="端",
+                    normalized="端",
+                    pos="名詞",
+                    pos_detail="一般",
+                    start=2,
+                    end=3,
+                    kanji=True,
+                    kana=False,
+                    punctuation=False,
+                ),
             )
             return [
                 JapaneseAnalysis(
-                    text="心の",
-                    reading="こころの",
-                    spaced="心 の",
-                    furigana="心(こころ)の",
+                    text="心の端",
+                    reading="こころのはし",
+                    spaced="心 の 端",
+                    furigana="心(こころ)の端(はし)",
                     tokens=tokens,
                 )
             ]
 
-    document = LyricParser(analyzer=FixtureAnalyzer()).parse("心の", Phonemizer())
+    document = LyricParser(analyzer=FixtureAnalyzer()).parse("心の端", Phonemizer())
     word = document.sections[0].lines[0].words[0]
 
-    assert document.morpheme_count == 2
+    assert document.morpheme_count == 3
     assert document.kanji_word_count == 1
-    assert [m.pos for m in word.morphemes] == ["名詞", "助詞"]
-    assert word.phonemes == ["ko", "ko", "ro", "no"]
+    assert word.kanji_count == 2
+    assert [m.pos for m in word.morphemes] == ["名詞", "助詞", "名詞"]
+    assert word.phonemes == ["ko", "ko", "ro", "no", "ha", "shi"]
 
 
 def test_melodic_movement_preset_changes_stepwise_output():
