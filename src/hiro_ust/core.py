@@ -42,7 +42,7 @@ class HiroUSTProcessor:
             if section_index:
                 writer.add_rest(self.config.base_length * 2)
             for line_index, line in enumerate(section.lines):
-                if line_index or section_index:
+                if line_index:
                     writer.add_rest(self.config.base_length)
                 for word_index, word in enumerate(line.words):
                     if word_index:
