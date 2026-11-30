@@ -124,12 +124,15 @@ class GenerationDialog(QDialog):
         owner.tempo.setValue(self.tempo.value())
         owner.root_key.setValue(self.root.value())
         owner.scale.setCurrentText(self.scale.currentText())
-        owner.range_low.setValue(
-            min(self.range_low.value(), self.range_high.value() - 1)
-        )
-        owner.range_high.setValue(
-            max(self.range_high.value(), owner.range_low.value() + 1)
-        )
+        low = self.range_low.value()
+        high = self.range_high.value()
+        if low >= high:
+            if high == 0:
+                low, high = 0, 1
+            else:
+                low = high - 1
+        owner.range_low.setValue(low)
+        owner.range_high.setValue(high)
         owner.base_length.setValue(self.base.value())
         owner.length_var.setValue(self.length.value())
         owner.stretch_prob.setValue(self.stretch.value())
@@ -395,6 +398,8 @@ class HiroMainWindow(QMainWindow):
         if not lyrics:
             QMessageBox.warning(self, self.APP_NAME, "Enter lyrics before generating.")
             return
+        self.last_output = ""
+        self.melody_preview.set_notes([])
         try:
             self._set_status("Generating…")
             if not self.analyze_lyrics():
@@ -499,11 +504,16 @@ class HiroMainWindow(QMainWindow):
         self.lyrics_edit.clear()
         self.project_edit.setText("Hiro_Main")
         self.last_output = ""
+        self.analysis_summary = ""
         self.melody_preview.set_notes([])
+        self._set_status("New lyrics")
 
     def load_example(self):
         self.lyrics_edit.setPlainText(EXAMPLE_LYRICS)
         self.project_edit.setText("hiro_example")
+        self.last_output = ""
+        self.analysis_summary = ""
+        self.melody_preview.set_notes([])
         self._set_status("Example lyrics loaded")
 
     def randomize_seed(self):
@@ -520,6 +530,10 @@ class HiroMainWindow(QMainWindow):
         if path:
             self.lyrics_edit.setPlainText(Path(path).read_text(encoding="utf-8"))
             self.project_edit.setText(Path(path).stem)
+            self.last_output = ""
+            self.analysis_summary = ""
+            self.melody_preview.set_notes([])
+            self._set_status(f"Opened {Path(path).name}")
 
     def save_lyrics(self):
         path, _ = QFileDialog.getSaveFileName(
@@ -532,8 +546,8 @@ class HiroMainWindow(QMainWindow):
             Path(path).write_text(self.lyrics_edit.toPlainText(), encoding="utf-8")
 
     def export_project(self):
-        if not self.last_output:
-            self.generate()
+        # Export always reflects the current lyrics and generation settings.
+        self.generate()
         if not self.last_output:
             return
         suffix = self.last_output_format
@@ -599,7 +613,10 @@ class HiroMainWindow(QMainWindow):
 
         self.tempo.setValue(read_value("tempo", 120.0, float))
         self.root_key.setValue(read_value("root_key", 60, int))
-        self.scale.setCurrentText(str(self.settings.value("scale", "Major Pentatonic")))
+        saved_scale = str(self.settings.value("scale", "Major Pentatonic"))
+        self.scale.setCurrentText(
+            saved_scale if saved_scale in SCALES else "Major Pentatonic"
+        )
         low = read_value("range_low", 48, int)
         high = read_value("range_high", 76, int)
         if low >= high:
@@ -610,8 +627,9 @@ class HiroMainWindow(QMainWindow):
         self.length_var.setValue(read_value("length_var", 0.3, float))
         self.stretch_prob.setValue(read_value("stretch_prob", 0.25, float))
         self.seed.setValue(read_value("seed", 1234, int))
+        saved_intone = str(self.settings.value("intone_level", "Medium (2)"))
         self.intone_level.setCurrentText(
-            str(self.settings.value("intone_level", "Medium (2)"))
+            saved_intone if saved_intone in INTONE_SETTINGS else "Medium (2)"
         )
         self.use_motifs.setChecked(
             self.settings.value("use_motifs", True, type=bool)
@@ -622,8 +640,9 @@ class HiroMainWindow(QMainWindow):
         self.quartertone.setChecked(
             self.settings.value("quartertone_mode", False, type=bool)
         )
+        saved_format = str(self.settings.value("output_format", "ustx"))
         self.output_format.setCurrentText(
-            str(self.settings.value("output_format", "ustx"))
+            saved_format if saved_format in {"ust", "ustx"} else "ustx"
         )
         self.project_edit.setText(
             str(self.settings.value("project_name", "hiro_example"))
