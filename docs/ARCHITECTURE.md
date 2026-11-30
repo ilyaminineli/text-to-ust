@@ -52,7 +52,7 @@ Phrase mode then creates exactly one `PhrasePlan` per non-empty lyric line insid
 
 The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, section register arc, and form-aware cadence target, but does not use a phrase contour or shared section motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature.
 
-The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending. Intermediate section endings can resolve to open scale tones that prepare the following section; the final section is guided to the tonic.
+The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the absolute pitch pool; VocalProfile adds a comfortable tessitura and preferred leap size. After the phrase engine renders its contour, MelodyConstraintOptimizer uses OR-Tools CP-SAT to choose nearby scale notes, penalize range extremes and large leaps, softly reward harmony chord tones, and enforce a planned section-end pitch class when available. The optimized phrase ending is written back into melody history so the next phrase connects to the selected note. A deterministic dynamic-programming fallback is available. Intermediate section endings can resolve to open scale tones that prepare the following section; the final section is guided to the tonic.
 
 ### `generator/`
 
@@ -110,7 +110,7 @@ The active generation path now builds a format-independent Score while writing U
 
 GeneratorConfig supports a time-signature numerator/denominator, rhythmic grid and a meter_aware_rhythm switch. Meter-aware rhythm is active by default. It uses OR-Tools CP-SAT to fit desired note lengths to a quantized phrase total, preserves word pauses in the timeline, and softly encourages content-word starts to land on beat or eighth-note pulses. The original duration path remains available by setting meter_aware_rhythm=False.
 
-composition/harmony.py provides a music21-backed Roman-numeral progression planner. It produces timed chord events and chord pitch classes. This is currently a planning API and key-signature helper; the default phrase melody renderer does not yet use harmonic events to score individual pitch candidates. Harmonic integration is a later milestone, not a claim that the generated default melody is already harmonized.
+composition/harmony.py provides a music21-backed Roman-numeral progression planner. GeneratorConfig can optionally specify a progression (for example "I, V, vi, IV"), mode, bars per chord and loop behavior. When present, its timed chord events feed the phrase-level pitch optimizer as a soft chord-tone preference. This still produces a monophonic melody, not accompaniment or automatic harmonic arrangement.
 
 ## Language, audio and interchange adapters
 
