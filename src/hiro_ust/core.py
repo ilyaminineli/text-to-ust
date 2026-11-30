@@ -446,6 +446,11 @@ class HiroUSTProcessor:
             self.last_expression_plan = VocalExpressionPlanner().plan(score)
             for curve in self.last_expression_plan.curves:
                 writer.add_curve(curve.abbr, curve.xs, curve.ys)
+            for directive in self.last_expression_plan.vibrato:
+                writer.set_note_vibrato(
+                    directive.note_index,
+                    directive.to_ustx(),
+                )
         return writer.finalize()
 
     def _line_cadence_strength(self, punctuation: str) -> float:
