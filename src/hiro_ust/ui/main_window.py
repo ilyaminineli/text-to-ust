@@ -41,6 +41,7 @@ from ..config import GeneratorConfig, HiroConfig
 from ..core import HiroUSTProcessor
 from ..data.example_lyrics import EXAMPLE_LYRICS
 from ..melody import SCALES
+from ..melody.intone_utils import INTONE_SETTINGS
 from .highlighter import LyricHighlighter
 from .melody_preview import MelodyPreviewPanel, SimpleMelodySynth, notes_from_output
 from .theme import apply_theme
@@ -91,14 +92,14 @@ class GenerationDialog(QDialog):
         self.motifs.setChecked(owner.use_motifs.isChecked())
         self.phrase = QCheckBox("Phrase-based melody")
         self.phrase.setChecked(owner.lyrical_mode.isChecked())
-        self.quarter = QCheckBox("Quarter-tone mode")
+        self.quarter = QCheckBox("Quarter-tone pitch")
         self.quarter.setChecked(owner.quartertone.isChecked())
         self.output = QComboBox()
         self.output.addItems(["ustx", "ust"])
         self.output.setCurrentText(owner.output_format.currentText())
 
         form.addRow("Tempo", self.tempo)
-        form.addRow("Root note (MIDI)", self.root)
+        form.addRow("Root / transpose note (MIDI)", self.root)
         form.addRow("Scale", self.scale)
         form.addRow("Lowest note (MIDI)", self.range_low)
         form.addRow("Highest note (MIDI)", self.range_high)
@@ -129,6 +130,7 @@ class GenerationDialog(QDialog):
         owner.length_var.setValue(self.length.value())
         owner.stretch_prob.setValue(self.stretch.value())
         owner.seed.setValue(self.seed.value())
+        owner.intone_level.setCurrentText(self.intone_level.currentText())
         owner.use_motifs.setChecked(self.motifs.isChecked())
         owner.lyrical_mode.setChecked(self.phrase.isChecked())
         owner.quartertone.setChecked(self.quarter.isChecked())
@@ -188,6 +190,9 @@ class HiroMainWindow(QMainWindow):
         self.stretch_prob.setDecimals(2)
         self.stretch_prob.setValue(0.25)
         self.seed = spin(1234, 0, 2_147_483_647)
+        self.intone_level = QComboBox()
+        self.intone_level.addItems(list(INTONE_SETTINGS))
+        self.intone_level.setCurrentText("Medium (2)")
         self.use_motifs = QCheckBox()
         self.use_motifs.setChecked(True)
         self.lyrical_mode = QCheckBox()
@@ -348,6 +353,7 @@ class HiroMainWindow(QMainWindow):
             length_var=self.length_var.value(),
             stretch_prob=self.stretch_prob.value(),
             seed=self.seed.value(),
+            intone_level=self.intone_level.currentText(),
             use_motifs=self.use_motifs.isChecked(),
             quartertone_mode=self.quartertone.isChecked(),
             lyrical_mode=self.lyrical_mode.isChecked(),
