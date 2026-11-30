@@ -35,7 +35,7 @@ except ImportError:
 class PreviewNote:
     position: int
     duration: int
-    tone: int
+    tone: float
     lyric: str
 
     @property
@@ -60,7 +60,7 @@ def notes_from_output(output: str, output_format: str) -> list[PreviewNote]:
             try:
                 duration = int(note.get("duration", 0))
                 position = int(note.get("position", 0))
-                tone = int(note.get("tone", 60))
+                tone = float(note.get("tone", 60)) + float(note.get("tuning", 0)) / 100.0
             except (TypeError, ValueError):
                 continue
             lyric = str(note.get("lyric", ""))
@@ -81,7 +81,9 @@ def notes_from_output(output: str, output_format: str) -> list[PreviewNote]:
                 fields[key.strip()] = value.strip()
         try:
             length = int(float(fields.get("Length", "0")))
-            tone = int(float(fields.get("NoteNum", "60")))
+            tone = float(fields.get("NoteNum", "60"))
+            bend = fields.get("PBY", "0").split(",", 1)[0]
+            tone += float(bend) / 50.0
         except ValueError:
             length, tone = 0, 60
         lyric = fields.get("Lyric", "")
@@ -142,8 +144,8 @@ class PianoRollWidget(QFrame):
         if not self.notes:
             self.min_tone, self.max_tone = 48, 72
         else:
-            self.min_tone = max(0, min(n.tone for n in self.notes) - 3)
-            self.max_tone = min(127, max(n.tone for n in self.notes) + 3)
+            self.min_tone = max(0, math.floor(min(n.tone for n in self.notes)) - 3)
+            self.max_tone = min(127, math.ceil(max(n.tone for n in self.notes)) + 3)
 
     def _content_size(self) -> QSize:
         return QSize(
@@ -170,7 +172,7 @@ class PianoRollWidget(QFrame):
         note = self.notes[index]
         x = self.left_margin + int(note.position * self.pixels_per_tick)
         width = max(4, int(note.duration * self.pixels_per_tick))
-        y = self.top_margin + (self.max_tone - note.tone) * self.row_height + 2
+        y = int(self.top_margin + (self.max_tone - note.tone) * self.row_height + 2)
         return QRect(x, y, width, self.row_height - 4)
 
     def _note_at(self, point: QPoint) -> int | None:
