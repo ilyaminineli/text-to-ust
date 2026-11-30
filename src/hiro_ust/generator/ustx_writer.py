@@ -240,7 +240,18 @@ def _stable_rng(position: int, lyric: str, tone: int) -> random.Random:
 
 
 def _is_vowel(lyric: str) -> bool:
-    return bool(lyric) and lyric[-1].lower() in "aeiou"
+    if not lyric:
+        return False
+    last = lyric[-1].lower()
+    if last in "aeiou":
+        return True
+    return last in (
+        "あかがさざただなはばぱまゃやらわぁ"
+        "いきぎしじちぢにひびぴみりぃ"
+        "うくぐすずつづぬふぶぷむゅゆるぅ"
+        "えけげせぜてでねへべぺめれぇ"
+        "おこごそぞとどのほぼぽもょよろをぉ"
+    )
 
 
 class USTXWriter:
@@ -369,9 +380,11 @@ class USTXWriter:
         flags="",
         bpm=120,
     ):
-        del pre_utter, voice_overlap, envelope, pbw, flags, bpm
+        del envelope, pbw, flags, bpm
         length = max(60, min(1920, int(length)))
-        tone = int(max(21, min(108, round(float(note_num)))))
+        pitch = float(note_num)
+        tone = int(max(21, min(108, round(pitch))))
+        tuning = int(round((pitch - tone) * 100))
         rng = _stable_rng(self.position, str(lyric), tone)
 
         pitch_data = self._pitch_curve(length, str(lyric), pbs, rng)
@@ -383,11 +396,19 @@ class USTXWriter:
         volume = max(50, min(200, int(intensity)))
         modulation = 8 if vibrato["length"] == 0 else 12
 
+        phoneme_override = {"index": 0}
+        if pre_utter:
+            phoneme_override["preutterDelta"] = float(pre_utter)
+        if voice_overlap:
+            phoneme_override["overlapDelta"] = float(voice_overlap)
+        phoneme_overrides = [phoneme_override] if len(phoneme_override) > 1 else []
+
         self.notes.append(
             {
                 "position": self.position,
                 "duration": length,
                 "tone": tone,
+                "tuning": tuning,
                 "lyric": lyric,
                 "pitch": {"data": pitch_data, "snap_first": lyric == "っ"},
                 "vibrato": vibrato,
@@ -396,7 +417,7 @@ class USTXWriter:
                     {"index": 0, "abbr": "vel", "value": velocity},
                     {"index": 0, "abbr": "vol", "value": volume},
                 ],
-                "phoneme_overrides": [],
+                "phoneme_overrides": phoneme_overrides,
             }
         )
         self.position += length
