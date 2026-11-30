@@ -158,7 +158,7 @@ class PhraseMelodyEngine:
             result.append(current)
 
         # Cadence: favor tonic-ish ending, preferably by step.
-        tonic_pc = int(scale[0]) % 12
+        tonic_pc = (int(root) + int(scale[0])) % 12
         cadence = [n for n in pool if n % 12 == tonic_pc]
         if cadence:
             result[-1] = min(cadence, key=lambda n: abs(n - result[-2]))
