@@ -65,15 +65,17 @@ Still needed: more explicit post-leap recovery rules, phrase-to-phrase motif con
 
 Still needed: contour-preserving variants, transposition based on harmonic function, rhythmic diminution/syncopation, phrase expansion/contraction, motifs spanning multiple lyric lines and more explicit theme relationships between verse/chorus families.
 
-### M6 — Vocal expression and rendered-audio validation: initial dynamics pass implemented
+### M6 — Vocal expression and rendered-audio validation: initial dynamics and vibrato pass implemented
 
 - VocalExpressionPlanner builds a bounded part-level dyn curve from section role, phrase arc, content-word accents and section release.
-- USTXWriter validates curve expression IDs, monotonic tick positions and expression ranges before writing the part-level curves list.
+- Sustained phrase-ending vowels receive deterministic vibrato directives; gemination and nasal notes are excluded.
+- Final-chorus phrase endings can use a slightly stronger vibrato depth than verse/chorus endings.
+- USTXWriter validates curve expression IDs, monotonic tick positions and expression ranges before writing part-level curves; it also bounds per-note vibrato to the note's duration and supported values.
 - Expression planning can be disabled with expression_planning_enabled=False.
 - OpenJTalk exposes pronunciation and available accent/mora fields without replacing Kuroshiro/Kuromoji or changing the Presamp phoneme alphabet.
 - analyze_rendered_audio() uses librosa to measure rendered audio duration, RMS, zero-crossing rate, median voiced F0 and voiced-frame ratio.
 
-Still needed: singer-profile-aware articulation and phonetic sustain limits, explicit breath planning, note-level dynamics/velocity shaping, pitch-expression and vibrato planning from phrase roles, UTAU/OpenUtau render automation and reference-based vocal quality checks.
+Still needed: singer-profile-aware articulation and phonetic sustain limits, breath placement inside long phrases, note-level velocity/attack shaping, pitch-expression planning beyond the existing pitch curves, UTAU/OpenUtau render automation and reference-based vocal quality checks.
 
 ### M7 — Interchange and validation: initial implementation
 
