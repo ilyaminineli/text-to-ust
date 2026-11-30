@@ -95,7 +95,7 @@ Hiro reads Japanese lyrics in Hiragana or Katakana, and supported Romaji input. 
 - probabilistic vowel-length extension
 - optional quarter-tone notes in UST and USTX
 
-The phrase mode plans one continuous melody across each complete lyric line. Word starts remain internal articulation cues: content words receive a restrained lift, while particles and auxiliaries sit lower. Words keep their shorter timing gaps, but those gaps no longer restart the contour or cadence. Above that, each non-empty section receives a multi-line plan: verses build from a lower register, choruses occupy a contrasting higher register and share a recurring thematic interval pattern, pre-choruses rise toward the chorus, and bridges/outros provide contrasting or falling shapes. Repeated section families such as `[Chorus]` and `[Chorus 2]` reuse the same section theme when motif reuse is enabled. The final sung line of each section receives a stronger tonic landing. Turn phrase mode off to keep simpler note-by-note movement while retaining section register arcs and section-ending resolution. Section headings such as `[Verse 1]`, `[Chorus]`, `[Pre-Chorus]`, and `[Bridge]` are accepted by the lyric parser.
+The phrase mode plans one continuous melody across each complete lyric line. Word starts remain internal articulation cues: content words receive a restrained lift, while particles and auxiliaries sit lower. Words keep their shorter timing gaps, but those gaps no longer restart the contour or cadence. Above that, a document-level form pass reads every section heading before rendering. It coordinates verse-to-pre-chorus builds, pre-chorus-to-chorus lifts, chorus-to-verse releases, bridge contrasts, and bridge-to-final-chorus returns. Repeated section families retain recognisable interval themes, the final chorus receives a higher register and an expanded contour, and intermediate sections can end on open scale tones that lead into what follows. Only the final section receives the whole-song tonic close. Turn phrase mode off to keep simpler note-by-note movement while retaining form-aware register transitions and cadence targets. Section headings such as `[Verse 1]`, `[Chorus]`, `[Pre-Chorus]`, `[Bridge]`, and `[Final Chorus]` are accepted by the lyric parser.
 
 ## Install for development
 
@@ -127,7 +127,7 @@ The parser keeps the original lyric lines and groups whitespace-separated units 
 
 ## Melody and preview
 
-The section planner assigns each section a family profile, line-by-line register arc, contour sequence, and (when enabled) shared theme intervals. Phrase planning develops each lyric line inside that section plan while preserving POS-aware word articulation. Verse/chorus sections therefore have distinct melodic identities, repeated chorus headings can recall the same theme, and the final line of a section is guided toward the tonic. Punctuation continues to influence non-final line cadence preference.
+The form planner analyses the complete section order and assigns each section a role, preceding/following family, transition type, register shift, and scale-tone cadence target. A chorus returning after a bridge is treated as a final-chorus reprise: it keeps the chorus theme while expanding the register and contour. Section plans develop line-by-line register arcs inside those form roles. Phrase planning preserves POS-aware word articulation. Intermediate section endings can use dominant- or subdominant-oriented scale tones to lead into the next section, while the final section resolves to the tonic.
 
 The **Melody** preview displays note positions, durations, pitches, and lyrics on a piano roll. Select notes with Ctrl, select a range with Shift, or drag across the roll. Use **Play** to hear the full preview or **Play selection** to hear selected notes.
 
@@ -137,7 +137,7 @@ Preview playback is a simple synthesized reference tone written to a temporary W
 
 The **Root / transpose note** anchors the selected scale in MIDI space. The low and high note fields limit the pitches that can be used. The movement preset sets the balance of repeats, steps, and larger leaps, their maximum intervals, and how much variation is allowed when choosing between nearby notes.
 
-**Phrase-based melody** plans a contour and interval pattern for each lyric line inside its section's multi-line arc. Turn it off for note-by-note movement; section register contrasts and section-ending tonic landings remain active. **Reuse earlier motifs** lets the engine carry line motifs between phrases and retain a shared thematic interval pattern across repeated section families in the same generation.
+**Phrase-based melody** plans a contour and interval pattern for each lyric line inside the whole-song form and section arcs. Turn it off for note-by-note movement; form-aware register transitions and cadence targets remain active. **Reuse earlier motifs** lets the engine carry line motifs between phrases and retain shared interval themes across repeated section families in the same generation.
 
 **Vowel extension chance** is applied to phonemes ending in a vowel. When selected, the note receives a longer duration. **Quarter-tone pitch** gives eligible notes a deterministic half-semitone offset. UST stores that as pitch-bend data; USTX stores it in the note's cent tuning value.
 
@@ -147,8 +147,8 @@ The random seed controls melody, timing, and quarter-tone choices. The same lyri
 
 Hiro creates a draft arrangement; it does not replace manual tuning for a particular voicebank. In the current generation path:
 
-- section planning coordinates lines within a section, but there is not yet a whole-song form plan that develops transitions and thematic returns across the complete verse/chorus/bridge sequence
-- section families are inferred from common heading names; custom headings retain their own normalized identity rather than receiving a specialised arrangement profile
+- the form planner does not generate chord tracks, functional harmony, or key changes; it steers a monophonic melody using scale-tone cadence targets
+- section families and transitions are inferred from common heading names; custom headings retain their own normalized identity rather than receiving a specialised arrangement profile
 - punctuation is retained during parsing; it affects non-final line cadence preference but does not yet drive rests or note expression
 - the preview uses simple synthesized tones rather than a UTAU resampler
 - Japanese pitch-accent modeling and voicebank-specific phonetic rules are not part of the active phrase engine
