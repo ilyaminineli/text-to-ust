@@ -287,7 +287,11 @@ class PhraseMelodyEngine:
                     if 0 < abs(note - current) <= normal_limit
                 ]
             if candidates:
-                weights = [1.0 / abs(note - current) for note in candidates]
+                temperature = max(0.05, float(self.policy.temperature))
+                weights = [
+                    math.exp(-abs(note - current) / temperature)
+                    for note in candidates
+                ]
                 chosen = self.rng.choices(candidates, weights=weights, k=1)[0]
                 index = pool.index(chosen)
             result.append(pool[index])
