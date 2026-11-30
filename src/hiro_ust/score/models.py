@@ -83,6 +83,7 @@ class ScoreSection:
     end_tick: int
     index: int
     family: str = "main"
+    role: str = "section"
 
     def __post_init__(self) -> None:
         if self.start_tick < 0 or self.end_tick < self.start_tick:
