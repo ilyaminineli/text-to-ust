@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from .score.models import TimeSignature
+
 
 class HiroConfig:
     MIN_TEMPO = 60.0
@@ -44,6 +46,10 @@ class GeneratorConfig:
     chord_mode: bool = False
     accent: str = "None"
     seed: int = 1234
+    meter_numerator: int = 4
+    meter_denominator: int = 4
+    rhythm_grid: int = 60
+    meter_aware_rhythm: bool = True
 
     def __post_init__(self) -> None:
         self.tempo = float(self.tempo)
@@ -57,6 +63,10 @@ class GeneratorConfig:
         self.voice_overlap = int(self.voice_overlap)
         self.intensity_base = int(self.intensity_base)
         self.seed = int(self.seed)
+        self.meter_numerator = int(self.meter_numerator)
+        self.meter_denominator = int(self.meter_denominator)
+        self.rhythm_grid = int(self.rhythm_grid)
+        self.meter_aware_rhythm = bool(self.meter_aware_rhythm)
 
         if not HiroConfig.MIN_TEMPO <= self.tempo <= HiroConfig.MAX_TEMPO:
             raise ValueError("tempo is outside the supported range")
@@ -92,6 +102,11 @@ class GeneratorConfig:
             <= HiroConfig.MAX_INTENSITY
         ):
             raise ValueError("intensity_base is outside the supported range")
+        TimeSignature(
+            self.meter_numerator, self.meter_denominator
+        ).ticks_per_bar(480)
+        if self.rhythm_grid < 1 or 480 % self.rhythm_grid:
+            raise ValueError("rhythm_grid must be a positive divisor of 480")
 
     @property
     def intone(self) -> str:
