@@ -9,8 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
-from hiro_ust.score.models import Score
-
 
 @dataclass(frozen=True)
 class MelodyOptimizationResult:
@@ -128,7 +126,7 @@ class MelodyConstraintOptimizer:
         chord_context = [
             self._chord_pitch_classes(harmony_plan, tick) for tick in ticks
         ]
-        comfort_weight = self.tessitura_weight * (1 if climax else 1)
+        comfort_weight = max(1, self.tessitura_weight - 1) if climax else self.tessitura_weight
 
         solved = self._solve_cp_sat(
             targets,
@@ -179,9 +177,16 @@ class MelodyConstraintOptimizer:
         interval = current - previous
         deviation = abs(interval - target_interval)
         excess = max(0, abs(interval) - profile.preferred_leap)
+        repeated_extreme = (
+            2
+            if previous in (profile.absolute_low, profile.absolute_high)
+            and current in (profile.absolute_low, profile.absolute_high)
+            else 0
+        )
         return (
             self.interval_deviation_weight * deviation
             + self.leap_penalty_weight * excess
+            + repeated_extreme
         )
 
     def _solve_cp_sat(
@@ -200,6 +205,7 @@ class MelodyConstraintOptimizer:
 
         model = cp_model.CpModel()
         variables = []
+        extreme_flags = []
         objective = []
 
         for index, (target, domain) in enumerate(zip(targets, domains)):
@@ -232,6 +238,7 @@ class MelodyConstraintOptimizer:
             model.Add(variable == profile.absolute_high).OnlyEnforceIf(is_high)
             model.Add(variable != profile.absolute_high).OnlyEnforceIf(is_high.Not())
             model.AddMaxEquality(extreme, [is_low, is_high])
+            extreme_flags.append(extreme)
             objective.append(self.extreme_note_weight * extreme)
 
             if chord_context[index]:
@@ -269,6 +276,18 @@ class MelodyConstraintOptimizer:
                 [absolute_interval - profile.preferred_leap, 0],
             )
             objective.append(self.leap_penalty_weight * leap_excess)
+
+            repeated_extreme = model.NewBoolVar(f"repeated_extreme_{index}")
+            model.AddBoolAnd(
+                [extreme_flags[index - 1], extreme_flags[index]]
+            ).OnlyEnforceIf(repeated_extreme)
+            model.AddBoolOr(
+                [
+                    extreme_flags[index - 1].Not(),
+                    extreme_flags[index].Not(),
+                ]
+            ).OnlyEnforceIf(repeated_extreme.Not())
+            objective.append(2 * repeated_extreme)
 
         model.Minimize(sum(objective))
         solver = cp_model.CpSolver()
