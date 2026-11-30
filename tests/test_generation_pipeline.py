@@ -6,7 +6,8 @@ import yaml
 from hiro_ust.config import GeneratorConfig
 from hiro_ust.core import HiroUSTProcessor
 from hiro_ust.analyzer.japanese import AnalyzerToken, JapaneseAnalysis
-from hiro_ust.converter import Phonemizer
+from hiro_ust.converter import HiroUSTGenerator, Phonemizer
+from hiro_ust.converter.kana_to_hiragana import convert_lyrics
 from hiro_ust.lyrics import LyricParser
 from hiro_ust.generator import USTWriter
 from hiro_ust.generator.ustx_writer import USTXWriter, _is_vowel
@@ -306,6 +307,20 @@ def test_ustx_expression_recognizes_japanese_vowels():
     assert _is_vowel("か")
     assert _is_vowel("きゃ")
     assert not _is_vowel("ん")
+
+
+def test_katakana_yoon_keeps_small_kana_during_conversion():
+    assert convert_lyrics("キャ") == "きゃ"
+    assert HiroUSTGenerator().hiragana_to_romaji("キャ") == ["kya"]
+
+
+def test_long_vowel_mark_repeats_the_preceding_vowel():
+    assert HiroUSTGenerator().hiragana_to_romaji("コーヒー") == [
+        "ko",
+        "o",
+        "hi",
+        "i",
+    ]
 
 
 
