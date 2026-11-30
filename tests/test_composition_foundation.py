@@ -920,3 +920,113 @@ def test_core_mora_duration_model_keeps_gemination_short_and_nasal_weighted():
 
     assert durations[2] == 60
     assert durations[1] < durations[0]
+
+
+def test_expression_planner_assigns_vibrato_to_phrase_endings_by_section_role():
+    from hiro_ust.vocal import VocalExpressionPlanner
+
+    score = Score(
+        name="vibrato",
+        notes=[
+            ScoreNote(0, 240, 60, "あ", phoneme="a", section_index=0, line_index=0),
+            ScoreNote(480, 360, 67, "い", phoneme="i", section_index=1, line_index=0),
+            ScoreNote(960, 360, 62, "ん", phoneme="n", section_index=2, line_index=0),
+            ScoreNote(1320, 360, 60, "っ", phoneme="っ", section_index=2, line_index=1),
+        ],
+        sections=[
+            ScoreSection("Chorus", 0, 240, 0, "chorus", "chorus"),
+            ScoreSection("Final Chorus", 480, 840, 1, "chorus", "final_chorus"),
+            ScoreSection("Bridge", 960, 1680, 2, "bridge", "bridge"),
+        ],
+    )
+
+    plan = VocalExpressionPlanner().plan(score)
+    directives = {item.note_index: item for item in plan.vibrato}
+
+    assert set(directives) == {0, 1}
+    assert directives[1].depth > directives[0].depth
+    assert directives[0].length <= 240
+    assert directives[1].length <= 360
+
+
+def test_ustx_writer_applies_validated_vibrato_directive():
+    writer = USTXWriter("vibrato", 120)
+    writer.add_note(
+        length=240,
+        lyric="あ",
+        note_num=60,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+    writer.set_note_vibrato(
+        0,
+        {
+            "length": 150,
+            "period": 160,
+            "depth": 38,
+            "in": 20,
+            "out": 24,
+            "shift": 0,
+            "drift": 8,
+        },
+    )
+    note = yaml.safe_load(writer.finalize())["voice_parts"][0]["notes"][0]
+
+    assert note["vibrato"]["length"] == 150
+    assert note["vibrato"]["depth"] == 38
+
+
+def test_ustx_writer_clamps_vibrato_length_to_note_duration():
+    writer = USTXWriter("vibrato-clamp", 120)
+    writer.add_note(
+        length=120,
+        lyric="あ",
+        note_num=60,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+    writer.set_note_vibrato(0, {"length": 900, "depth": 140})
+    note = yaml.safe_load(writer.finalize())["voice_parts"][0]["notes"][0]
+
+    assert note["vibrato"]["length"] == 120
+    assert note["vibrato"]["depth"] == 100
+
+
+def test_processor_serializes_expression_planner_vibrato_to_ustx():
+    class Word:
+        phonemes = ["a", "ka", "i", "shi"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = "。"
+
+    class Section:
+        name = "Final Chorus"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            use_motifs=False,
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    project = yaml.safe_load(processor.process_lyrics("fixture", output_format="ustx"))
+    notes = project["voice_parts"][0]["notes"]
+
+    assert processor.last_expression_plan is not None
+    assert processor.last_expression_plan.vibrato
+    assert any(note["vibrato"]["length"] > 0 for note in notes)
