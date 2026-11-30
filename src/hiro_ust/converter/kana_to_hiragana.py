@@ -123,18 +123,6 @@ def convert_lyrics(text):
         if line.startswith("[") and line.endswith("]"):
             result.append(line)
         else:
-            # Normalize small kana
-            line = (
-                line.replace("ィ", "い")
-                .replace("ェ", "え")
-                .replace("ャ", "や")
-                .replace("ュ", "ゆ")
-                .replace("ョ", "よ")
-                .replace("ァ", "あ")
-                .replace("ゥ", "う")
-                .replace("ォ", "お")
-            )
-
             converted = []
             i = 0
             while i < len(line):
