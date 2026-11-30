@@ -33,6 +33,18 @@ class MelodyPolicy:
 
 
 @dataclass(frozen=True)
+class SectionPlan:
+    """A shared melodic identity and developmental arc for one lyric section."""
+
+    name: str
+    family: str
+    line_registers: tuple[int, ...]
+    line_contours: tuple[str, ...]
+    theme_intervals: tuple[int, ...] = ()
+    cadence_strength: float = 0.96
+
+
+@dataclass(frozen=True)
 class PhrasePlan:
     contour: str
     length: int
@@ -41,6 +53,10 @@ class PhrasePlan:
     word_boundaries: tuple[int, ...] = ()
     word_roles: tuple[str, ...] = ()
     cadence_strength: float = 0.65
+    section_family: str = ""
+    section_line_index: int = 0
+    section_final: bool = False
+    section_cadence_strength: float = 0.96
 
 
 class PhraseMelodyEngine:
@@ -57,6 +73,7 @@ class PhraseMelodyEngine:
         self.use_motifs = bool(use_motifs)
         self.history: list[int] = []
         self.motifs: list[tuple[int, ...]] = []
+        self.section_themes: dict[str, tuple[int, ...]] = {}
 
     @staticmethod
     def _scale_notes(root: int, scale: Sequence[int], low: int, high: int) -> list[int]:
@@ -136,6 +153,105 @@ class PhraseMelodyEngine:
             steps.append(step)
         return tuple(steps)
 
+    @staticmethod
+    def _section_family(name: str) -> str:
+        """Normalize common arrangement headings into stable melodic families."""
+        compact = "".join(
+            character for character in str(name).casefold() if character.isalnum()
+        )
+        if compact.startswith("prechorus") or compact.startswith("prehook"):
+            return "pre_chorus"
+        if "chorus" in compact or "refrain" in compact or "hook" in compact:
+            return "chorus"
+        if compact.startswith("verse"):
+            return "verse"
+        if "bridge" in compact or "middle8" in compact:
+            return "bridge"
+        if "intro" in compact or "opening" in compact:
+            return "intro"
+        if "outro" in compact or "ending" in compact or "coda" in compact:
+            return "outro"
+        if "interlude" in compact or "instrumental" in compact:
+            return "interlude"
+        return compact or "main"
+
+    def plan_section(
+        self,
+        name: str,
+        line_lengths: Sequence[int],
+        register: int,
+        low: int,
+        high: int,
+    ) -> SectionPlan:
+        """Create a multi-line register, contour, and motif identity for a section."""
+        family = self._section_family(name)
+        lengths = tuple(max(1, int(value)) for value in line_lengths)
+        line_count = len(lengths)
+        register_offsets = {
+            "verse": -2.0, "chorus": 4.0, "pre_chorus": 0.0,
+            "bridge": -4.0, "intro": -3.0, "outro": -2.0,
+            "interlude": -1.0, "main": 0.0,
+        }
+        contour_patterns = {
+            "verse": ("rise", "arch", "wave", "fall"),
+            "chorus": ("arch", "rise", "arch", "fall"),
+            "pre_chorus": ("rise", "late_peak", "rise", "late_peak"),
+            "bridge": ("fall", "wave", "rise"),
+            "intro": ("arch", "rise"), "outro": ("fall", "fall"),
+            "interlude": ("wave", "arch"),
+        }
+        pattern = contour_patterns.get(family, ("arch", "wave", "arch", "fall"))
+        registers: list[int] = []
+        contours: list[str] = []
+        for index in range(line_count):
+            progress = index / max(1, line_count - 1)
+            if family == "verse":
+                development = -1.5 + 3.0 * progress
+            elif family == "chorus":
+                development = 0.5 + 1.8 * math.sin(math.pi * progress)
+            elif family == "pre_chorus":
+                development = -2.0 + 4.0 * progress
+            elif family == "bridge":
+                development = -0.75 + 0.9 * math.sin(2 * math.pi * progress)
+            elif family == "intro":
+                development = -0.5 + progress
+            elif family == "outro":
+                development = -2.0 * progress
+            elif family == "interlude":
+                development = 0.75 * math.sin(math.pi * progress)
+            else:
+                development = 0.8 * math.sin(math.pi * progress)
+            target = int(round(
+                register + register_offsets.get(family, 0.0) + development
+            ))
+            registers.append(max(int(low), min(int(high), target)))
+            pattern_position = (
+                len(pattern) // 2
+                if line_count == 1
+                else int(round(progress * (len(pattern) - 1)))
+            )
+            contours.append(pattern[pattern_position])
+
+        theme: tuple[int, ...] = ()
+        if self.use_motifs:
+            theme = self.section_themes.get(family, ())
+            if not theme:
+                average_length = (
+                    sum(lengths) / len(lengths) if lengths else 9.0
+                )
+                theme_length = max(5, min(12, int(round(average_length))))
+                theme = self._motif(theme_length)
+                if theme:
+                    self.section_themes[family] = theme
+
+        return SectionPlan(
+            name=str(name or "Main"),
+            family=family,
+            line_registers=tuple(registers),
+            line_contours=tuple(contours),
+            theme_intervals=theme,
+        )
+
     def plan_phrase(
         self,
         length: int,
@@ -145,10 +261,26 @@ class PhraseMelodyEngine:
         word_boundaries: Sequence[int] = (),
         word_roles: Sequence[str] = (),
         cadence_strength: float = 0.65,
+        section_plan: SectionPlan | None = None,
+        section_line_index: int = 0,
+        section_final: bool = False,
+        section_cadence_strength: float = 0.96,
     ) -> PhrasePlan:
-        """Plan one complete lyric line, retaining its internal word boundaries."""
+        """Plan one complete lyric line inside its section-level musical arc."""
         length = max(1, int(length))
-        contour = self._choose_contour(contour_bias)
+        section_index = max(0, int(section_line_index))
+        if section_plan is not None:
+            if section_plan.line_registers:
+                section_index = min(section_index, len(section_plan.line_registers) - 1)
+                register = section_plan.line_registers[section_index]
+            if section_plan.line_contours:
+                contour = section_plan.line_contours[
+                    min(section_index, len(section_plan.line_contours) - 1)
+                ]
+            else:
+                contour = self._choose_contour(contour_bias)
+        else:
+            contour = self._choose_contour(contour_bias)
         boundaries = tuple(
             sorted({int(index) for index in word_boundaries if 0 < int(index) < length})
         )
@@ -159,7 +291,14 @@ class PhraseMelodyEngine:
         )
 
         reusable = [motif for motif in self.motifs if motif]
-        if (
+        if self.use_motifs and section_plan is not None and section_plan.theme_intervals:
+            source = section_plan.theme_intervals
+            theme_offset = (section_index * 2) % len(source)
+            intervals = tuple(
+                source[(i + theme_offset) % len(source)]
+                for i in range(length - 1)
+            )
+        elif (
             self.use_motifs
             and reusable
             and self.rng.random() < self.policy.motif_probability
@@ -182,6 +321,12 @@ class PhraseMelodyEngine:
             word_boundaries=boundaries,
             word_roles=roles,
             cadence_strength=max(0.0, min(1.0, float(cadence_strength))),
+            section_family=section_plan.family if section_plan is not None else "",
+            section_line_index=section_index,
+            section_final=bool(section_final),
+            section_cadence_strength=max(
+                0.0, min(1.0, float(section_cadence_strength))
+            ),
         )
 
     def render_phrase(
@@ -264,26 +409,62 @@ class PhraseMelodyEngine:
             )[0]
             result.append(current)
 
-        # Resolve cadence once, at the end of the complete lyric line. The
-        # punctuation-derived strength controls how firmly the tonic is preferred.
-        if len(result) >= 2 and self.rng.random() < plan.cadence_strength:
-            tonic_pc = (int(root) + int(scale[0])) % 12
-            final_interval = (
-                large_limit
-                if plan.intervals and abs(plan.intervals[-1]) > normal_limit
-                else normal_limit
+        # Ordinary line endings should not all close as strongly as section ends.
+        if plan.section_final:
+            self._resolve_section_cadence(
+                result, pool, root=root, scale=scale, register=plan.register,
+                strength=plan.section_cadence_strength,
+                max_interval=max(large_limit, 7),
             )
-            cadence = [
-                note
-                for note in pool
-                if note % 12 == tonic_pc
-                and abs(note - result[-2]) <= final_interval
-            ]
-            if cadence:
-                result[-1] = min(cadence, key=lambda note: abs(note - result[-2]))
+        elif len(result) >= 2:
+            line_strength = plan.cadence_strength * (
+                0.4 if plan.section_family else 1.0
+            )
+            if self.rng.random() < line_strength:
+                tonic_pc = (int(root) + int(scale[0])) % 12
+                final_interval = (
+                    large_limit
+                    if plan.intervals and abs(plan.intervals[-1]) > normal_limit
+                    else normal_limit
+                )
+                cadence = [
+                    note for note in pool
+                    if note % 12 == tonic_pc
+                    and abs(note - result[-2]) <= final_interval
+                ]
+                if cadence:
+                    result[-1] = min(cadence, key=lambda note: abs(note - result[-2]))
 
         self.history.extend(result)
         return result
+
+    def _resolve_section_cadence(
+        self,
+        result: list[int],
+        pool: Sequence[int],
+        *,
+        root: int,
+        scale: Sequence[int],
+        register: int,
+        strength: float,
+        max_interval: int,
+    ) -> None:
+        """Give the final sung note a stronger, register-aware tonic landing."""
+        if len(result) < 2 or self.rng.random() >= max(0.0, min(1.0, strength)):
+            return
+        tonic_pc = (int(root) + int(scale[0])) % 12
+        candidates = [note for note in pool if note % 12 == tonic_pc]
+        if not candidates:
+            return
+        previous = result[-2]
+        nearby = [note for note in candidates if abs(note - previous) <= max_interval]
+        if nearby:
+            candidates = nearby
+        target = float(register) - 1.0
+        result[-1] = min(
+            candidates,
+            key=lambda note: abs(note - target) + 0.35 * abs(note - previous),
+        )
 
     def render_stepwise(
         self,
@@ -296,6 +477,8 @@ class PhraseMelodyEngine:
         register: int,
         word_boundaries: Sequence[int] = (),
         word_roles: Sequence[str] = (),
+        section_final: bool = False,
+        section_cadence_strength: float = 0.96,
     ) -> list[int]:
         """Generate one line note-by-note while honoring its word boundaries."""
         if length <= 0:
@@ -374,8 +557,14 @@ class PhraseMelodyEngine:
                 chosen = self.rng.choices(candidates, weights=weights, k=1)[0]
                 index = pool.index(chosen)
             result.append(pool[index])
+
+        if section_final:
+            self._resolve_section_cadence(
+                result, pool, root=root, scale=scale, register=register,
+                strength=section_cadence_strength, max_interval=max(large_limit, 7),
+            )
         self.history.extend(result)
         return result
 
 
-__all__ = ["MelodyPolicy", "PhraseMelodyEngine", "PhrasePlan"]
+__all__ = ["MelodyPolicy", "PhraseMelodyEngine", "PhrasePlan", "SectionPlan"]
