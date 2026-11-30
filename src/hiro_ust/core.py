@@ -74,7 +74,7 @@ class HiroUSTProcessor:
         )
         progression = [
             token
-            for token in re.split(r"[,;\\s]+", self.config.harmony_progression)
+            for token in re.split(r"[,;\s]+", self.config.harmony_progression)
             if token
         ]
         self.harmony_plan = (
