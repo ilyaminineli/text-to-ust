@@ -38,20 +38,23 @@ class HiroUSTProcessor:
             if output_format == "ust"
             else USTXWriter(project_name, self.config.tempo)
         )
-        for section_index, section in enumerate(doc.sections):
-            if section_index:
+        has_document_notes = False
+        for section in doc.sections:
+            section_has_notes = False
+            if has_document_notes:
                 writer.add_rest(self.config.base_length * 2)
             for line_index, line in enumerate(section.lines):
-                if line_index:
+                if line_index and section_has_notes:
                     writer.add_rest(self.config.base_length)
-                for word_index, word in enumerate(line.words):
-                    if word_index:
-                        writer.add_rest(
-                            max(HiroConfig.MIN_NOTE_LEN, self.config.base_length // 2)
-                        )
+                line_has_notes = False
+                for word in line.words:
                     phonemes = [p for p in word.phonemes if p not in "。、！？,，…"]
                     if not phonemes:
                         continue
+                    if line_has_notes:
+                        writer.add_rest(
+                            max(HiroConfig.MIN_NOTE_LEN, self.config.base_length // 2)
+                        )
                     scale = SCALES[self.config.scale]
                     register = max(
                         self.config.range_low,
@@ -96,6 +99,9 @@ class HiroUSTProcessor:
                                 intensity=self.config.intensity_base,
                                 envelope=self.config.envelope,
                             )
+                        line_has_notes = True
+                        section_has_notes = True
+                        has_document_notes = True
         return writer.finalize()
 
     def _create_melody_engine(self) -> PhraseMelodyEngine:
