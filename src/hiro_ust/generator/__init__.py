@@ -18,6 +18,7 @@ class USTWriter:
         self.note_id = 0
         self.project_name = str(project_name)
         self.tempo = float(tempo)
+        self.position = 0
         self._write_header()
 
     def _write_header(self) -> None:
@@ -26,18 +27,22 @@ class USTWriter:
         )
 
     def add_rest(self, length: int) -> None:
+        length = max(0, int(length))
         self.lines.append(
-            REST_NOTE_TEMPLATE.format(note_id=self.note_id, length=int(length))
+            REST_NOTE_TEMPLATE.format(note_id=self.note_id, length=length)
         )
         self.note_id += 1
+        self.position += length
 
     def add_small_tsu(self, root_key: int, length: int = 60) -> None:
+        length = max(1, int(length))
         self.lines.append(
             SMALL_TSU_TEMPLATE.format(
-                note_id=self.note_id, length=int(length), root_key=int(root_key)
+                note_id=self.note_id, length=length, root_key=int(root_key)
             )
         )
         self.note_id += 1
+        self.position += length
 
     def add_note(
         self,
@@ -55,6 +60,7 @@ class USTWriter:
         pbm: str = ",",
     ) -> None:
         """Add a note, converting fractional MIDI pitches into UTAU PBY data."""
+        length = max(1, int(length))
         pitch = float(note_num)
         rounded = int(round(pitch))
         fraction = pitch - rounded
@@ -66,7 +72,7 @@ class USTWriter:
         self.lines.append(
             NOTE_BLOCK_TEMPLATE.format(
                 note_id=self.note_id,
-                length=int(length),
+                length=length,
                 lyric=lyric,
                 note_num=rounded,
                 pre_utter=int(pre_utter),
@@ -81,6 +87,7 @@ class USTWriter:
             .replace("PBM=,", f"PBM={pbm}")
         )
         self.note_id += 1
+        self.position += length
 
     def finalize(self) -> str:
         self.lines.append(TRACK_END)
