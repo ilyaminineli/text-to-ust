@@ -74,6 +74,7 @@ text-to-ust/
 │       ├── composition/
 │       ├── score/
 │       ├── language/
+│       ├── vocal/
 │       ├── converter/
 │       ├── data/
 │       ├── generator/
