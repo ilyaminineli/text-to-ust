@@ -177,16 +177,38 @@ class PhraseMelodyEngine:
                 plan.register + (self._contour(plan.contour, i, plan.length) - 0.5) * 10
             )
             desired = current + plan.intervals[i - 1]
+            normal_limit = max(1, int(self.policy.max_step_interval))
+            large_limit = max(normal_limit, int(self.policy.max_large_interval))
+            max_interval = (
+                large_limit
+                if abs(plan.intervals[i - 1]) > normal_limit
+                else normal_limit
+            )
+            allowed = [note for note in pool if abs(note - current) <= max_interval]
+            if not allowed:
+                allowed = [current]
             candidates = sorted(
-                pool, key=lambda n: abs(n - target) + 0.55 * abs(n - desired)
+                allowed,
+                key=lambda n: abs(n - target) + 0.55 * abs(n - desired),
             )
             window = candidates[: min(7, len(candidates))]
             current = self.rng.choice(window)
             result.append(current)
 
-        # Cadence: favor tonic-ish ending, preferably by step.
+        # Cadence: favor the tonic without breaking the selected leap limit.
         tonic_pc = (int(root) + int(scale[0])) % 12
-        cadence = [n for n in pool if n % 12 == tonic_pc]
+        normal_limit = max(1, int(self.policy.max_step_interval))
+        large_limit = max(normal_limit, int(self.policy.max_large_interval))
+        final_interval = (
+            large_limit
+            if plan.intervals[-1] and abs(plan.intervals[-1]) > normal_limit
+            else normal_limit
+        )
+        cadence = [
+            note
+            for note in pool
+            if note % 12 == tonic_pc and abs(note - result[-2]) <= final_interval
+        ]
         if cadence:
             result[-1] = min(cadence, key=lambda n: abs(n - result[-2]))
         self.history.extend(result)
