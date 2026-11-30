@@ -44,11 +44,13 @@ Splits input into section headings, original lyric lines, and whitespace-separat
 
 ### `melody/`
 
-Contains the phrase melody engine, movement presets, and scale definitions. Phrase mode creates exactly one `PhrasePlan` per non-empty lyric line. It flattens that line into one phoneme sequence while retaining each internal word-start index and a POS-derived role (`content`, `function`, or `neutral`). Content-word starts receive a restrained melodic lift; particles and auxiliaries receive a lower target. Word boundaries therefore shape articulation without restarting contour, motif, or cadence.
+Contains the phrase melody engine, movement presets, and scale definitions. The processor first creates one `SectionPlan` for each non-empty lyric section. Common heading families (verse, chorus/refrain/hook, pre-chorus, bridge, intro, outro, and interlude) receive distinct register profiles and line-by-line contour arcs. When motif reuse is enabled, each family retains a shared interval theme so repeated chorus headings can recall the same melodic identity. The last sung line in every section receives a stronger register-aware tonic resolution.
 
-The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, but does not use a contour or motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature. When motif reuse is enabled, complete-line interval patterns are retained and may recur on later lines in the same generation.
+Phrase mode then creates exactly one `PhrasePlan` per non-empty lyric line inside its parent section plan. It flattens that line into one phoneme sequence while retaining each internal word-start index and a POS-derived role (`content`, `function`, or `neutral`). Content-word starts receive a restrained melodic lift; particles and auxiliaries receive a lower target. Word boundaries therefore shape articulation without restarting contour, motif, or cadence.
 
-The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending, while cadence is considered only at the final note. Line-ending punctuation sets the probability of that cadence decision.
+The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, section register arc, and section-ending resolution, but does not use a phrase contour or shared section motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature.
+
+The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending. Punctuation influences non-final line cadence preference, while the final line of a section is guided more strongly toward the tonic.
 
 ### `generator/`
 
@@ -92,11 +94,11 @@ Important Japanese units include:
 
 Punctuation is retained in the parsed lyric data. The processor filters punctuation out before writing notes. It inserts a short pause between words and a longer pause between input lines, but punctuation does not yet change those pauses or expression.
 
-## Phrase engine
+## Section and phrase planning
 
-A `PhrasePlan` stores a contour, length, register, and interval sequence. The engine uses the configured scale and MIDI bounds to choose pitches for that plan. If a previous interval pattern has a compatible length, the engine may reuse it.
+A `SectionPlan` stores the section name/family, line-by-line register targets, line contour sequence, and optional shared theme intervals. `Verse 1` and `Verse 2` resolve to the same verse family; `Chorus` and `Chorus 2` resolve to the chorus family. Verse lines develop upward from a lower center, chorus lines occupy a higher register with an internal arc, pre-choruses rise, and bridges/outros contrast or fall. Repeated families reuse their section interval theme when motif reuse is enabled.
 
-The processor calls `plan_phrase` once for each non-empty `LyricLine`, not once per word. It passes cumulative word-start indices and POS roles into the plan. The writer still inserts the shorter word gap between serialized word groups, but the pitch sequence is planned as one continuous phrase before those gaps are written. A single cadence is applied at the end of the line; punctuation changes its strength. Motif memory spans lines within one generation, but not separate generation calls.
+A `PhrasePlan` stores one lyric line's contour, length, register, interval sequence, word-boundary metadata, and section-ending state. The processor first calls `plan_section` once for each non-empty section, then calls `plan_phrase` once for each non-empty `LyricLine`. It passes cumulative word-start indices and POS roles into the phrase plan. The writer still inserts the shorter word gap between serialized word groups, but the pitch sequence is planned as one continuous phrase before those gaps are written. Ordinary line cadences are softer inside a section; the final sung line receives a stronger tonic-directed section cadence. Section and motif memory span one generation call, but not separate generation calls.
 
 ## UST and USTX output
 
@@ -127,8 +129,9 @@ The checked-in regression suite covers:
 - movement-preset probabilities and interval limits
 - phrase and stepwise pitch bounds
 - original line grouping and word-versus-line pause timing
-- one melody plan per line with internal POS-aware word boundaries
-- complete-line motif recurrence and single line-ending cadence
+- one section plan per non-empty lyric section and one line plan per non-empty line
+- verse/chorus register contrast, per-section contour arcs, repeated section-theme identity, and section-ending tonic resolution
+- internal POS-aware word boundaries, complete-line motif recurrence, and softened non-final line cadences
 - vowel-extension probability
 - repeated fixed-seed generation
 - quarter-tone serialization in UST and USTX
@@ -152,4 +155,4 @@ The current GUI exposes the settings used by the active processor: tempo, root, 
 
 The older `voice`, `flat_mode`, `chord_mode`, and `accent` fields remain in `GeneratorConfig` for compatibility but are not read by the active processor. Preutterance and overlap are passed to classic UST as note fields and to USTX as phoneme deltas. The UTAU envelope string is only used by classic UST.
 
-The next architectural improvement is multi-line section planning, so contours and long-range harmonic/cadential shape can span several lyric lines while preserving the current line and word articulation cues.
+The next architectural improvement is whole-song form planning: section plans coordinate lines within each section, but do not yet plan the large-scale transitions, key relationships, or thematic return across an entire verse/chorus/bridge sequence.
