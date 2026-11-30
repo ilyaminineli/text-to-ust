@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import random
+import re
 
-from .composition import RhythmPlanner
+from .composition import MelodyConstraintOptimizer, RhythmPlanner
 from .composition.harmony import HarmonyPlanner
 from .config import GeneratorConfig, HiroConfig
 from .converter import HiroUSTGenerator, Phonemizer
@@ -15,6 +16,7 @@ from .melody import SCALES
 from .melody.intone_utils import get_intone_settings
 from .melody.phrase_engine import MelodyPolicy, PhraseMelodyEngine
 from .score import Score, ScoreNote, ScoreSection, TimeSignature
+from .voice.profile import VocalProfile
 
 
 class HiroUSTProcessor:
@@ -26,6 +28,8 @@ class HiroUSTProcessor:
         self.phonemizer = Phonemizer()
         self.lyric_parser = LyricParser()
         self.melody = self._create_melody_engine()
+        self.pitch_optimizer = MelodyConstraintOptimizer(seed=self.config.seed)
+        self.harmony_plan = None
         self.last_score: Score | None = None
 
     @staticmethod
@@ -53,8 +57,45 @@ class HiroUSTProcessor:
         meter = TimeSignature(
             self.config.meter_numerator, self.config.meter_denominator
         )
+        scale = SCALES[self.config.scale]
+        tonic_midi = (
+            self.config.effective_root_key + int(scale[0])
+        ) % 12 + 60
         key_name, key_signature = self._key_metadata(
-            self.config.effective_root_key, self.config.scale
+            tonic_midi, self.config.scale
+        )
+        key_mode = (
+            "minor"
+            if self.config.harmony_mode == "auto"
+            and "minor" in self.config.scale.casefold()
+            else "major"
+            if self.config.harmony_mode == "auto"
+            else self.config.harmony_mode
+        )
+        progression = [
+            token
+            for token in re.split(r"[,;\\s]+", self.config.harmony_progression)
+            if token
+        ]
+        self.harmony_plan = (
+            HarmonyPlanner().plan_progression(
+                tonic=key_name.split()[0],
+                mode=key_mode,
+                progression=progression,
+                ticks_per_bar=meter.ticks_per_bar(480),
+                bars_per_chord=self.config.harmony_bars_per_chord,
+                loop=self.config.harmony_loop,
+            )
+            if progression
+            else None
+        )
+        self.pitch_optimizer = MelodyConstraintOptimizer(seed=self.config.seed)
+        vocal_profile = VocalProfile.from_range(
+            self.config.range_low,
+            self.config.range_high,
+            comfortable_low=self.config.comfortable_range_low,
+            comfortable_high=self.config.comfortable_range_high,
+            preferred_leap=self.config.max_preferred_leap,
         )
         writer = (
             USTWriter(project_name, self.config.tempo)
@@ -81,7 +122,6 @@ class HiroUSTProcessor:
             grid_ticks=self.config.rhythm_grid,
             seed=self.config.seed,
         )
-        scale = SCALES[self.config.scale]
         base_register = max(
             self.config.range_low,
             min(
@@ -199,12 +239,6 @@ class HiroUSTProcessor:
                         entry_shift=section_plan.entry_shift,
                     )
 
-                if self.config.quartertone_mode:
-                    pitches = [
-                        self._add_quartertone(pitch, pitch_rng)
-                        for pitch in pitches
-                    ]
-
                 raw_lengths = [
                     self._note_length(phoneme, rng) for phoneme in line_phonemes
                 ]
@@ -235,8 +269,42 @@ class HiroUSTProcessor:
                         max_duration=HiroConfig.MAX_NOTE_LEN,
                     )
                     note_lengths = [event.duration for event in rhythm_plan.notes]
+                    note_positions = [event.position for event in rhythm_plan.notes]
                 else:
                     note_lengths = raw_lengths
+                    note_positions = []
+                    cursor = writer.position
+                    for note_index, note_length in enumerate(note_lengths):
+                        cursor += pause_before.get(note_index, 0)
+                        note_positions.append(cursor)
+                        cursor += note_length
+
+                if self.config.melody_optimization_enabled:
+                    optimization = self.pitch_optimizer.optimize(
+                        pitches,
+                        note_positions,
+                        root=self.config.effective_root_key,
+                        scale=scale,
+                        profile=vocal_profile,
+                        harmony_plan=self.harmony_plan,
+                        accent_indices=accent_indices,
+                        cadence_pitch_class=(
+                            section_plan.cadence_pitch_class
+                            if is_section_final
+                            else None
+                        ),
+                        climax=form_context.role == "final_chorus",
+                    )
+                    pitches = list(optimization.pitches)
+                    # Carry the optimized phrase ending into the next phrase.
+                    if self.melody.history and pitches:
+                        self.melody.history[-len(pitches):] = pitches
+
+                if self.config.quartertone_mode:
+                    pitches = [
+                        self._add_quartertone(pitch, pitch_rng)
+                        for pitch in pitches
+                    ]
 
                 pitch_index = 0
                 note_index = 0
