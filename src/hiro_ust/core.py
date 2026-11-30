@@ -33,10 +33,10 @@ class HiroUSTProcessor:
         """Derive the conventional key signature from the configured tonic."""
         mode = "minor" if "minor" in str(scale_name).casefold() else "major"
         try:
-            from music21 import key as music_key, pitch
+            from music21 import pitch
 
             tonic = pitch.Pitch(midi=int(root)).name
-            signature = int(music_key.Key(tonic, mode).sharps)
+            signature = HarmonyPlanner.key_signature_sharps(tonic, mode)
             return f"{tonic} {mode}", signature
         except (ImportError, ValueError, TypeError):
             return "C major", 0
