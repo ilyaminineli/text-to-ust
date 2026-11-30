@@ -18,6 +18,12 @@ dependencies = [
   "ortools>=9.10,<10",
   "ruamel.yaml>=0.18.6,<0.20",
   "mido>=1.3,<2",
+]
+
+[project.optional-dependencies]
+japanese = ["pyopenjtalk>=0.4.1,<0.5"]
+audio = ["librosa>=0.11,<1"]
+analysis = [
   "pyopenjtalk>=0.4.1,<0.5",
   "librosa>=0.11,<1",
 ]
