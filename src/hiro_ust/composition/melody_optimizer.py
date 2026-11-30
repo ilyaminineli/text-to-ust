@@ -1,13 +1,10 @@
-"""Whole-phrase pitch optimization with range, leap and harmony constraints.
-
-The existing phrase engine supplies the musical intent. This module chooses
-nearby scale pitches that improve tessitura, voice-leading and optional chord
-alignment without discarding the generated contour.
-"""
+"""Phrase- and song-level pitch optimization with harmony and voice-leading."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Sequence
+from dataclasses import dataclass, replace
+from typing import Mapping, Sequence
+
+from hiro_ust.score.models import Score
 
 
 @dataclass(frozen=True)
@@ -18,7 +15,7 @@ class MelodyOptimizationResult:
 
 
 class MelodyConstraintOptimizer:
-    """Optimize a generated pitch contour rather than inventing it from scratch."""
+    """Optimize an intended contour without replacing its phrase identity."""
 
     def __init__(
         self,
@@ -58,7 +55,8 @@ class MelodyConstraintOptimizer:
     ) -> list[int]:
         offsets = {int(value) % 12 for value in scale}
         return [
-            note for note in range(int(low), int(high) + 1)
+            note
+            for note in range(int(low), int(high) + 1)
             if (note - int(root)) % 12 in offsets
         ]
 
@@ -82,12 +80,17 @@ class MelodyConstraintOptimizer:
         harmony_plan=None,
         accent_indices: Sequence[int] = (),
         cadence_pitch_class: int | None = None,
+        cadence_targets: Mapping[int, int] | None = None,
+        phrase_boundary_indices: Sequence[int] = (),
+        fixed_indices: Sequence[int] = (),
         climax: bool = False,
     ) -> MelodyOptimizationResult:
-        """Return a scale-constrained contour close to the input pitch sequence.
+        """Optimize one phrase or a complete sequence of phrase events.
 
-        A section cadence, when supplied and available in the pitch pool, becomes
-        a hard final-note constraint. Harmony and tessitura are soft preferences.
+        cadence_targets maps sequence indices to required pitch classes.
+        phrase_boundary_indices names the first note of a new phrase; transition
+        costs across those boundaries are relaxed instead of forcing artificial
+        continuity through a rest or section break.
         """
         targets = tuple(int(round(pitch)) for pitch in target_pitches)
         ticks = tuple(int(value) for value in positions)
@@ -110,23 +113,47 @@ class MelodyConstraintOptimizer:
             )
             return MelodyOptimizationResult(clamped, "range-fallback", None)
 
-        domains = [list(pool) for _ in targets]
-        if cadence_pitch_class is not None:
-            cadence_pool = [
-                pitch for pitch in domains[-1]
-                if pitch % 12 == int(cadence_pitch_class) % 12
-            ]
-            if cadence_pool:
-                domains[-1] = cadence_pool
-
         accents = {int(index) for index in accent_indices}
-        if any(index < 0 or index >= len(targets) for index in accents):
-            raise ValueError("accent index is outside the phrase")
+        boundaries = {int(index) for index in phrase_boundary_indices}
+        fixed = {int(index) for index in fixed_indices}
+        for label, indices in (
+            ("accent", accents),
+            ("phrase boundary", boundaries),
+            ("fixed note", fixed),
+        ):
+            if any(index < 0 or index >= len(targets) for index in indices):
+                raise ValueError(f"{label} index is out of range")
+
+        requested_cadences = {
+            int(index): int(pitch_class) % 12
+            for index, pitch_class in (cadence_targets or {}).items()
+        }
+        if cadence_pitch_class is not None:
+            requested_cadences[len(targets) - 1] = int(cadence_pitch_class) % 12
+        if any(index < 0 or index >= len(targets) for index in requested_cadences):
+            raise ValueError("cadence target index is out of range")
+
+        domains: list[list[int]] = []
+        for index, target in enumerate(targets):
+            if index in fixed:
+                domains.append([target])
+                continue
+            candidates = list(pool)
+            cadence_pc = requested_cadences.get(index)
+            if cadence_pc is not None:
+                cadence_pool = [pitch for pitch in candidates if pitch % 12 == cadence_pc]
+                if cadence_pool:
+                    candidates = cadence_pool
+            domains.append(candidates)
 
         chord_context = [
             self._chord_pitch_classes(harmony_plan, tick) for tick in ticks
         ]
-        comfort_weight = max(1, self.tessitura_weight - 1) if climax else self.tessitura_weight
+        comfort_weight = (
+            max(1, self.tessitura_weight - 1)
+            if climax
+            else self.tessitura_weight
+        )
 
         solved = self._solve_cp_sat(
             targets,
@@ -135,6 +162,7 @@ class MelodyConstraintOptimizer:
             chord_context,
             accents,
             comfort_weight,
+            boundaries,
         )
         if solved is not None:
             return MelodyOptimizationResult(
@@ -148,8 +176,68 @@ class MelodyConstraintOptimizer:
             chord_context,
             accents,
             comfort_weight,
+            boundaries,
         )
         return MelodyOptimizationResult(tuple(fallback), "dynamic-programming", None)
+
+    def optimize_song(
+        self,
+        score: Score,
+        *,
+        root: int,
+        scale: Sequence[int],
+        profile,
+        harmony_plan=None,
+        section_cadences: Mapping[int, int] | None = None,
+    ) -> MelodyOptimizationResult:
+        """Jointly optimize every note in a score, preserving phrase breaks."""
+        score.validate()
+        notes = score.notes
+        if not notes:
+            return MelodyOptimizationResult((), "empty", 0)
+
+        phrase_boundaries = {
+            index
+            for index in range(1, len(notes))
+            if (
+                notes[index].section_index != notes[index - 1].section_index
+                or notes[index].line_index != notes[index - 1].line_index
+            )
+        }
+        fixed_indices = {
+            index for index, note in enumerate(notes) if note.phoneme == "っ"
+        }
+        accents = {
+            index for index, note in enumerate(notes) if note.accent
+        }
+
+        cadence_targets: dict[int, int] = {}
+        for section_index, pitch_class in (section_cadences or {}).items():
+            matching = [
+                index for index, note in enumerate(notes)
+                if note.section_index == int(section_index)
+            ]
+            if matching:
+                cadence_targets[matching[-1]] = int(pitch_class) % 12
+
+        result = self.optimize(
+            [note.pitch for note in notes],
+            [note.position for note in notes],
+            root=root,
+            scale=scale,
+            profile=profile,
+            harmony_plan=harmony_plan,
+            accent_indices=tuple(accents),
+            cadence_targets=cadence_targets,
+            phrase_boundary_indices=tuple(phrase_boundaries),
+            fixed_indices=tuple(fixed_indices),
+        )
+        score.notes[:] = [
+            replace(note, pitch=float(pitch))
+            for note, pitch in zip(notes, result.pitches)
+        ]
+        score.validate()
+        return result
 
     def _note_cost(
         self,
@@ -173,7 +261,15 @@ class MelodyConstraintOptimizer:
             cost -= weight
         return int(cost)
 
-    def _edge_cost(self, previous: int, current: int, target_interval: int, profile) -> int:
+    def _edge_cost(
+        self,
+        previous: int,
+        current: int,
+        target_interval: int,
+        profile,
+        *,
+        boundary: bool = False,
+    ) -> int:
         interval = current - previous
         deviation = abs(interval - target_interval)
         excess = max(0, abs(interval) - profile.preferred_leap)
@@ -183,6 +279,8 @@ class MelodyConstraintOptimizer:
             and current in (profile.absolute_low, profile.absolute_high)
             else 0
         )
+        if boundary:
+            return 0
         return (
             self.interval_deviation_weight * deviation
             + self.leap_penalty_weight * excess
@@ -197,6 +295,7 @@ class MelodyConstraintOptimizer:
         chord_context: Sequence[set[int]],
         accents: set[int],
         comfort_weight: int,
+        phrase_boundaries: set[int],
     ) -> tuple[list[int], int] | None:
         try:
             from ortools.sat.python import cp_model
@@ -226,9 +325,7 @@ class MelodyConstraintOptimizer:
             model.AddMaxEquality(
                 above, [variable - int(profile.comfortable_high), 0]
             )
-            objective.extend(
-                (comfort_weight * below, comfort_weight * above)
-            )
+            objective.extend((comfort_weight * below, comfort_weight * above))
 
             extreme = model.NewBoolVar(f"extreme_note_{index}")
             is_low = model.NewBoolVar(f"absolute_low_{index}")
@@ -254,6 +351,9 @@ class MelodyConstraintOptimizer:
                 objective.append(-weight * in_chord)
 
         for index in range(1, len(variables)):
+            boundary = index in phrase_boundaries
+            interval_weight = 0 if boundary else self.interval_deviation_weight
+            leap_weight = 0 if boundary else self.leap_penalty_weight
             target_interval = int(targets[index] - targets[index - 1])
             interval = model.NewIntVar(-127, 127, f"interval_{index}")
             model.Add(interval == variables[index] - variables[index - 1])
@@ -264,9 +364,7 @@ class MelodyConstraintOptimizer:
             model.AddAbsEquality(
                 interval_deviation, interval - target_interval
             )
-            objective.append(
-                self.interval_deviation_weight * interval_deviation
-            )
+            objective.append(interval_weight * interval_deviation)
 
             absolute_interval = model.NewIntVar(0, 127, f"absolute_interval_{index}")
             model.AddAbsEquality(absolute_interval, interval)
@@ -275,7 +373,7 @@ class MelodyConstraintOptimizer:
                 leap_excess,
                 [absolute_interval - profile.preferred_leap, 0],
             )
-            objective.append(self.leap_penalty_weight * leap_excess)
+            objective.append(leap_weight * leap_excess)
 
             repeated_extreme = model.NewBoolVar(f"repeated_extreme_{index}")
             model.AddBoolAnd(
@@ -287,7 +385,7 @@ class MelodyConstraintOptimizer:
                     extreme_flags[index].Not(),
                 ]
             ).OnlyEnforceIf(repeated_extreme.Not())
-            objective.append(2 * repeated_extreme)
+            objective.append((0 if boundary else 2) * repeated_extreme)
 
         model.Minimize(sum(objective))
         solver = cp_model.CpSolver()
@@ -310,8 +408,9 @@ class MelodyConstraintOptimizer:
         chord_context: Sequence[set[int]],
         accents: set[int],
         comfort_weight: int,
+        phrase_boundaries: set[int],
     ) -> list[int]:
-        """Deterministic fallback with the same local cost structure."""
+        """Deterministic fallback with the same local and boundary costs."""
         costs: list[dict[int, tuple[int, int | None]]] = []
         first = {
             pitch: (
@@ -337,7 +436,13 @@ class MelodyConstraintOptimizer:
                 choices = [
                     (
                         previous_cost
-                        + self._edge_cost(previous_pitch, pitch, target_interval, profile)
+                        + self._edge_cost(
+                            previous_pitch,
+                            pitch,
+                            target_interval,
+                            profile,
+                            boundary=index in phrase_boundaries,
+                        )
                         + note_cost,
                         previous_pitch,
                     )
@@ -346,9 +451,7 @@ class MelodyConstraintOptimizer:
                 current_costs[pitch] = min(choices)
             costs.append(current_costs)
 
-        final_pitch = min(
-            costs[-1], key=lambda pitch: costs[-1][pitch][0]
-        )
+        final_pitch = min(costs[-1], key=lambda pitch: costs[-1][pitch][0])
         result = [final_pitch]
         for index in range(len(costs) - 1, 0, -1):
             previous = costs[index][result[-1]][1]
