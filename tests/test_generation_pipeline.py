@@ -96,6 +96,23 @@ def test_melodic_movement_preset_changes_leap_probability():
     assert tight.melody.policy.leap_probability < wild.melody.policy.leap_probability
 
 
+def test_melodic_movement_preset_changes_stepwise_output():
+    tight = HiroUSTProcessor(GeneratorConfig(intone_level="Tight (1)"))
+    wild = HiroUSTProcessor(GeneratorConfig(intone_level="Wild (5)"))
+
+    def render(processor):
+        return processor.melody.render_stepwise(
+            24,
+            root=60,
+            scale=SCALES["Major Pentatonic"],
+            low=48,
+            high=76,
+            register=60,
+        )
+
+    assert render(tight) != render(wild)
+
+
 def test_vowel_extension_probability_changes_vowel_note_length():
     fixed = make_processor(stretch_prob=0.0, length_var=0.0, base_length=480)
     extended = make_processor(stretch_prob=1.0, length_var=0.0, base_length=480)
