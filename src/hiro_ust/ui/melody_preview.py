@@ -452,7 +452,7 @@ class MelodyPreviewPanel(QWidget):
         super().__init__(parent)
         self.piano_roll = PianoRollWidget()
         self.play_button = QPushButton("Play")
-        self.play_selection_button = QPushButton("Selection")
+        self.play_selection_button = QPushButton("Play selection")
         self.stop_button = QPushButton("Stop")
         self.fit_button = QPushButton("Fit")
         self.zoom_out_button = QPushButton("−")
