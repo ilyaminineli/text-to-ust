@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import math
+import io
 import random
 
-import yaml
+from ruamel.yaml import YAML
 
 EXPRESSIONS = {
     "dyn": {
@@ -249,28 +249,46 @@ def _is_vowel(lyric: str) -> bool:
         "あかがさざただなはばぱまゃやらわぁ"
         "いきぎしじちぢにひびぴみりぃ"
         "うくぐすずつづぬふぶぷむゅゆるぅ"
-        "えけげせぜてでねへべぺめれぇ"
-        "おこごそぞとどのほぼぽもょよろをぉ"
+        "えけげせてでねへべぺめれぇ"
+        "おこごそぞただなはばぱまょよろをぉ"
     )
 
 
 class USTXWriter:
-    def __init__(self, project_name, tempo, singer_name="イーライ(JPN)"):
+    def __init__(
+        self,
+        project_name,
+        tempo,
+        singer_name="イーライ(JPN)",
+        *,
+        key=0,
+        beat_per_bar=4,
+        beat_unit=4,
+        resolution=480,
+    ):
         self.project_name = str(project_name)
         self.tempo = float(tempo)
         self.singer_name = singer_name
         self.notes = []
         self.position = 0
-        self.resolution = 480
+        self.resolution = int(resolution)
+        self.key = int(key)
+        self.beat_per_bar = int(beat_per_bar)
+        self.beat_unit = int(beat_unit)
+        if self.resolution < 1 or self.beat_per_bar < 1 or self.beat_unit < 1:
+            raise ValueError("USTX resolution and time signature must be positive")
+        if self.tempo <= 0:
+            raise ValueError("USTX tempo must be positive")
 
     def add_rest(self, length):
         self.position += max(0, int(length))
 
     def add_small_tsu(self, root_key, length=60):
+        length = max(1, int(length))
         self.notes.append(
             {
                 "position": self.position,
-                "duration": int(length),
+                "duration": length,
                 "tone": int(root_key),
                 "lyric": "っ",
                 "pitch": {
@@ -294,7 +312,7 @@ class USTXWriter:
                 "phoneme_overrides": [],
             }
         )
-        self.position += int(length)
+        self.position += length
 
     @staticmethod
     def _pitch_curve(length: int, lyric: str, pbs: str, rng: random.Random):
@@ -389,9 +407,6 @@ class USTXWriter:
 
         pitch_data = self._pitch_curve(length, str(lyric), pbs, rng)
         vibrato = self._vibrato(length, str(lyric), rng)
-
-        # Keep the older expressive feel: gentle modulation and velocity variation,
-        # but tie it deterministically to the note rather than the global RNG.
         velocity = max(120, min(200, int(165 + rng.uniform(-10, 18))))
         volume = max(50, min(200, int(intensity)))
         modulation = 8 if vibrato["length"] == 0 else 12
@@ -423,69 +438,75 @@ class USTXWriter:
         self.position += length
 
     def finalize(self):
-        return yaml.dump(
-            {
-                "name": self.project_name,
-                "comment": "",
-                "output_dir": "Vocal",
-                "cache_dir": "UCache",
-                "ustx_version": "0.7",
-                "resolution": self.resolution,
-                "bpm": self.tempo,
-                "beat_per_bar": 4,
-                "beat_unit": 4,
-                "expressions": EXPRESSIONS,
-                "exp_selectors": [
-                    "dyn",
-                    "pitd",
-                    "clr",
-                    "eng",
-                    "vel",
-                    "vol",
-                    "atk",
-                    "dec",
-                    "gen",
-                    "bre",
-                ],
-                "exp_primary": 0,
-                "exp_secondary": 1,
-                "key": 0,
-                "time_signatures": [
-                    {"bar_position": 0, "beat_per_bar": 4, "beat_unit": 4}
-                ],
-                "tempos": [{"position": 0, "bpm": self.tempo}],
-                "tracks": [
-                    {
-                        "singer": self.singer_name,
-                        "phonemizer": "OpenUtau.Plugin.Builtin.JapanesePresampPhonemizer",
-                        "renderer_settings": {
-                            "renderer": "CLASSIC",
-                            "resampler": "moresampler.exe",
-                            "wavtool": "moresampler.exe",
-                        },
-                        "track_name": "Track1",
-                        "track_color": "Blue",
-                        "mute": False,
-                        "solo": False,
-                        "volume": 0,
-                        "pan": 0,
-                        "track_expressions": [],
-                        "voice_color_names": [""],
-                    }
-                ],
-                "voice_parts": [
-                    {
-                        "duration": self.position,
-                        "name": self.project_name,
-                        "comment": "",
-                        "track_no": 0,
-                        "position": 0,
-                        "notes": self.notes,
-                    }
-                ],
-                "wave_parts": [],
-            },
-            allow_unicode=True,
-            default_flow_style=False,
-            sort_keys=False,
-        )
+        project = {
+            "name": self.project_name,
+            "comment": "",
+            "output_dir": "Vocal",
+            "cache_dir": "UCache",
+            "ustx_version": "0.7",
+            "resolution": self.resolution,
+            "bpm": self.tempo,
+            "beat_per_bar": self.beat_per_bar,
+            "beat_unit": self.beat_unit,
+            "expressions": EXPRESSIONS,
+            "exp_selectors": [
+                "dyn",
+                "pitd",
+                "clr",
+                "eng",
+                "vel",
+                "vol",
+                "atk",
+                "dec",
+                "gen",
+                "bre",
+            ],
+            "exp_primary": 0,
+            "exp_secondary": 1,
+            "key": self.key,
+            "time_signatures": [
+                {
+                    "bar_position": 0,
+                    "beat_per_bar": self.beat_per_bar,
+                    "beat_unit": self.beat_unit,
+                }
+            ],
+            "tempos": [{"position": 0, "bpm": self.tempo}],
+            "tracks": [
+                {
+                    "singer": self.singer_name,
+                    "phonemizer": "OpenUtau.Plugin.Builtin.JapanesePresampPhonemizer",
+                    "renderer_settings": {
+                        "renderer": "CLASSIC",
+                        "resampler": "moresampler.exe",
+                        "wavtool": "moresampler.exe",
+                    },
+                    "track_name": "Track1",
+                    "track_color": "Blue",
+                    "mute": False,
+                    "solo": False,
+                    "volume": 0,
+                    "pan": 0,
+                    "track_expressions": [],
+                    "voice_color_names": [""],
+                }
+            ],
+            "voice_parts": [
+                {
+                    "duration": self.position,
+                    "name": self.project_name,
+                    "comment": "",
+                    "track_no": 0,
+                    "position": 0,
+                    "notes": self.notes,
+                }
+            ],
+            "wave_parts": [],
+        }
+        serializer = YAML(typ="rt")
+        serializer.allow_unicode = True
+        serializer.default_flow_style = False
+        serializer.width = 4096
+        output = io.StringIO()
+        serializer.dump(project, output)
+        return output.getvalue()
