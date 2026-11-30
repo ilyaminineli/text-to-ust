@@ -282,7 +282,10 @@ class HiroUSTProcessor:
                         note_positions.append(cursor)
                         cursor += note_length
 
-                if self.config.melody_optimization_enabled:
+                if (
+                    self.config.melody_optimization_enabled
+                    and not self.config.song_optimization_enabled
+                ):
                     optimization = self.pitch_optimizer.optimize(
                         pitches,
                         note_positions,
