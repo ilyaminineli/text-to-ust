@@ -19,6 +19,7 @@ class USTWriter:
         self.project_name = str(project_name)
         self.tempo = float(tempo)
         self.position = 0
+        self._pitch_note_ids = []
         self._write_header()
 
     def _write_header(self) -> None:
@@ -69,6 +70,7 @@ class USTWriter:
             pbw = "10"
             pby = str(int(round(fraction * 50)))
 
+        self._pitch_note_ids.append(self.note_id)
         self.lines.append(
             NOTE_BLOCK_TEMPLATE.format(
                 note_id=self.note_id,
@@ -88,6 +90,42 @@ class USTWriter:
         )
         self.note_id += 1
         self.position += length
+
+    def set_note_pitch(self, note_index: int, pitch: float) -> None:
+        """Update an already-written note pitch, including quarter-tone PBY data."""
+        index = int(note_index)
+        if not 0 <= index < len(self._pitch_note_ids):
+            raise IndexError("pitch note index is out of range")
+        note_id = self._pitch_note_ids[index]
+        header = f"[#{note_id:04d}]"
+        start = next(
+            (line_index for line_index, line in enumerate(self.lines) if line == header),
+            None,
+        )
+        if start is None:
+            raise RuntimeError(f"UST note block {header} was not found")
+        end = next(
+            (
+                line_index
+                for line_index in range(start + 1, len(self.lines))
+                if self.lines[line_index].startswith("[#")
+            ),
+            len(self.lines),
+        )
+        rounded = int(round(float(pitch)))
+        fraction = float(pitch) - rounded
+        pby = int(round(fraction * 50))
+        replacements = {
+            "NoteNum=": f"NoteNum={rounded}",
+            "PBS=": "PBS=0;0" if pby else "PBS=0",
+            "PBW=": "PBW=10" if pby else "PBW=0",
+            "PBY=": f"PBY={pby}",
+        }
+        for line_index in range(start + 1, end):
+            for prefix, replacement in replacements.items():
+                if self.lines[line_index].startswith(prefix):
+                    self.lines[line_index] = replacement
+                    break
 
     def finalize(self) -> str:
         self.lines.append(TRACK_END)
