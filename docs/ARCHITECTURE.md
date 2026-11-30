@@ -52,6 +52,10 @@ Phrase mode then creates exactly one `PhrasePlan` per non-empty lyric line insid
 
 The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, section register arc, and form-aware cadence target, but does not use a phrase contour or shared section motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature.
 
+language.prosody.py supplies an initial Japanese mora-timing and breathing model. It classifies vowel, consonant-vowel, nasal and geminate phonemes, adjusts desired note durations, and lengthens the pause before a subsequent lyric line according to the previous line's punctuation. This uses the phonemizer's current mora-like ROMAJI tokens; it does not yet perform lexical pitch-accent analysis or long-vowel grouping from the full analyzer output.
+
+composition/motifs.py stores repeated phoneme sequences as reusable interval contours plus relative rhythmic duration patterns. The processor can return those motifs on repeated lyric text. Final-chorus returns are lifted and rhythmically augmented before the whole-song optimizer refines the result. The per-generation event log is exposed as last_motif_events.
+
 The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the absolute pitch pool; VocalProfile adds a comfortable tessitura and preferred leap size. After the phrase engine renders its contour, MelodyConstraintOptimizer uses OR-Tools CP-SAT to choose nearby scale notes, penalize range extremes and large leaps, softly reward harmony chord tones, and enforce a planned section-end pitch class when available. The optimized phrase ending is written back into melody history so the next phrase connects to the selected note. A deterministic dynamic-programming fallback is available. Intermediate section endings can resolve to open scale tones that prepare the following section; the final section is guided to the tonic.
 
 ### `generator/`
