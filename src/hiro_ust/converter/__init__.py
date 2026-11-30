@@ -61,6 +61,13 @@ class HiroUSTGenerator:
             char = text[start]
             if char == "っ":
                 phonemes.append("っ")
+            elif char == "ー":
+                previous = phonemes[-1] if phonemes else ""
+                vowel = previous[-1:].lower()
+                if vowel in "aeiou" and previous not in "。、「」『』！？,，、…":
+                    phonemes.append(vowel)
+                else:
+                    logger.warning("Long-vowel mark without a preceding vowel")
             elif char in "。、「」『』！？,，、…" or char.isspace():
                 phonemes.append(char)
             else:
