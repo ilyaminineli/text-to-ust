@@ -277,6 +277,67 @@ def test_word_pause_is_shorter_than_line_pause():
     assert [note["position"] for note in notes] == [0, 360, 840]
 
 
+def test_empty_leading_section_does_not_add_initial_silence():
+    class SectionParser:
+        def parse(self, _lyrics, _phonemizer):
+            return FakeDocument(
+                sections=[
+                    FakeSection(lines=[]),
+                    FakeSection(lines=[FakeLine(words=[FakeWord(["a"])])]),
+                ]
+            )
+
+    processor = HiroUSTProcessor(GeneratorConfig())
+    processor.lyric_parser = SectionParser()
+    notes = get_ustx_notes(processor.process_lyrics("fixture"))
+
+    assert notes[0]["position"] == 0
+
+
+def test_punctuation_only_word_does_not_add_a_word_pause():
+    class PunctuationParser:
+        def parse(self, _lyrics, _phonemizer):
+            return FakeDocument(
+                sections=[
+                    FakeSection(
+                        lines=[
+                            FakeLine(words=[FakeWord(["、"]), FakeWord(["a"])])
+                        ]
+                    )
+                ]
+            )
+
+    processor = HiroUSTProcessor(GeneratorConfig())
+    processor.lyric_parser = PunctuationParser()
+    notes = get_ustx_notes(processor.process_lyrics("fixture"))
+
+    assert [note["position"] for note in notes] == [0]
+
+
+def test_punctuation_only_line_does_not_add_an_extra_line_pause():
+    class PunctuationLineParser:
+        def parse(self, _lyrics, _phonemizer):
+            return FakeDocument(
+                sections=[
+                    FakeSection(
+                        lines=[
+                            FakeLine(words=[FakeWord(["a"])]),
+                            FakeLine(words=[FakeWord(["、"])]),
+                            FakeLine(words=[FakeWord(["a"])]),
+                        ]
+                    )
+                ]
+            )
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(base_length=240, length_var=0.0, stretch_prob=0.0)
+    )
+    processor.lyric_parser = PunctuationLineParser()
+    notes = get_ustx_notes(processor.process_lyrics("fixture"))
+
+    assert [note["position"] for note in notes] == [0, 480]
+
+
 def test_vowel_extension_probability_changes_vowel_note_length():
     fixed = make_processor(stretch_prob=0.0, length_var=0.0, base_length=480)
     extended = make_processor(stretch_prob=1.0, length_var=0.0, base_length=480)
