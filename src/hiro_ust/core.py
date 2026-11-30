@@ -17,6 +17,7 @@ from .melody.intone_utils import get_intone_settings
 from .melody.phrase_engine import MelodyPolicy, PhraseMelodyEngine
 from .score import Score, ScoreNote, ScoreSection, TimeSignature
 from .voice.profile import VocalProfile
+from .vocal.expression import ExpressionPlan, VocalExpressionPlanner
 
 
 class HiroUSTProcessor:
@@ -30,6 +31,7 @@ class HiroUSTProcessor:
         self.melody = self._create_melody_engine()
         self.pitch_optimizer = MelodyConstraintOptimizer(seed=self.config.seed)
         self.harmony_plan = None
+        self.last_expression_plan: ExpressionPlan | None = None
         self.last_score: Score | None = None
 
     @staticmethod
@@ -355,12 +357,18 @@ class HiroUSTProcessor:
                     end_tick=writer.position,
                     index=section_index,
                     family=form_context.family,
+                    role=form_context.role,
                 )
             )
             has_document_notes = True
 
         score.validate()
         self.last_score = score
+        self.last_expression_plan = None
+        if output_format == "ustx" and self.config.expression_planning_enabled:
+            self.last_expression_plan = VocalExpressionPlanner().plan(score)
+            for curve in self.last_expression_plan.curves:
+                writer.add_curve(curve.abbr, curve.xs, curve.ys)
         return writer.finalize()
 
     def _line_cadence_strength(self, punctuation: str) -> float:
