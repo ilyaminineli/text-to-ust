@@ -103,7 +103,9 @@ class VocalExpressionPlanner:
             if not section_notes:
                 continue
 
-            role = str(getattr(section, "role", "") or section.family)
+            role = str(getattr(section, "role", "") or "")
+            if role == "section":
+                role = section.family
             base = self.ROLE_LEVELS.get(
                 role, self.ROLE_LEVELS.get(section.family, -3)
             )
@@ -132,6 +134,10 @@ class VocalExpressionPlanner:
                             base + self.word_accent,
                             prefer_high=True,
                         )
+
+            # The section release is deliberately the final value at its end,
+            # even when the last phrase also ends at this tick.
+            self._put(points, section.end_tick, base + self.final_release)
 
         ordered = sorted(points.items())
         if not ordered:
