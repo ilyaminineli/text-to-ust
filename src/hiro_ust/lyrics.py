@@ -138,7 +138,7 @@ class LyricParser:
         sections: list[LyricSection] = []
         current = LyricSection("Main")
         sections.append(current)
-        pending: list[tuple[LyricSection, str, str]] = []
+        pending: list[tuple[LyricLine, str]] = []
 
         for raw in text.splitlines():
             line = raw.strip()
@@ -150,12 +150,24 @@ class LyricParser:
                 sections.append(current)
                 continue
 
-            for unit in self._split_units(line):
-                pending.append((current, unit, line))
+            units = self._split_units(line)
+            if not units:
+                continue
+            punctuation = (
+                line[-1:] if line.endswith(tuple("。、！？!?…")) else ""
+            )
+            lyric_line = LyricLine(
+                punctuation=punctuation,
+                section=current.name,
+            )
+            current.lines.append(lyric_line)
+            pending.extend((lyric_line, unit) for unit in units)
 
-        analyses = self.analyzer.analyze_detailed_many([item[1] for item in pending])
+        analyses = self.analyzer.analyze_detailed_many(
+            [unit for _, unit in pending]
+        )
 
-        for (section, unit, source_line), analysis in zip(pending, analyses):
+        for (lyric_line, unit), analysis in zip(pending, analyses):
             reading = analysis.reading or unit
 
             if contains_kanji(reading):
@@ -208,20 +220,7 @@ class LyricParser:
                 morphemes=morphemes,
                 reading_override=reading,
             )
-
-            punctuation = (
-                source_line.rstrip()[-1:]
-                if source_line.rstrip().endswith(tuple("。、！？!?…"))
-                else ""
-            )
-
-            section.lines.append(
-                LyricLine(
-                    words=[word],
-                    punctuation=punctuation,
-                    section=section.name,
-                )
-            )
+            lyric_line.words.append(word)
 
         return LyricDocument(
             sections=sections,
