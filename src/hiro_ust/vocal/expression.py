@@ -208,12 +208,12 @@ class VocalExpressionPlanner:
             if phoneme == "っ" or phoneme in {"n", "m", "ん"}:
                 continue
             vowel = phoneme.endswith(tuple("aeiou"))
-            if not vowel or note.duration < 240:
+            if not vowel or note.duration < 180:
                 continue
 
             is_phrase_end = index in phrase_last
             is_section_end = index in section_last
-            if not is_phrase_end and note.duration < 420:
+            if not is_phrase_end and note.duration < 360:
                 continue
             role = section_roles.get(note.section_index, "section")
             if is_phrase_end:
