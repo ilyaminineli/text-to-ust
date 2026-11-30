@@ -31,6 +31,7 @@ class FakeLine:
 @dataclass
 class FakeSection:
     lines: list[FakeLine]
+    name: str = "Main"
 
 
 @dataclass
@@ -381,6 +382,112 @@ def test_one_note_line_can_be_planned_without_fake_extra_notes():
     assert plan.length == 1
     assert plan.intervals == ()
     assert len(notes) == 1
+
+
+
+def test_section_plans_give_verses_and_choruses_distinct_register_arcs():
+    engine = PhraseMelodyEngine(seed=31)
+    verse = engine.plan_section("Verse 1", [8, 8, 8], 60, 48, 76)
+    chorus = engine.plan_section("Chorus", [8, 8, 8], 60, 48, 76)
+
+    assert verse.family == "verse"
+    assert chorus.family == "chorus"
+    assert verse.line_registers[0] < verse.line_registers[-1]
+    assert max(chorus.line_registers) >= max(verse.line_registers) + 4
+    assert len(verse.line_contours) == 3
+    assert len(chorus.line_contours) == 3
+
+
+def test_repeated_chorus_sections_reuse_the_same_theme_and_register_identity():
+    engine = PhraseMelodyEngine(seed=32)
+    first = engine.plan_section("Chorus", [12, 12, 12], 60, 48, 76)
+    verse = engine.plan_section("Verse 2", [12, 12, 12], 60, 48, 76)
+    repeated = engine.plan_section("Chorus 2", [12, 12, 12], 60, 48, 76)
+    first_line = engine.plan_phrase(12, 60, section_plan=first, section_line_index=0)
+    repeated_line = engine.plan_phrase(12, 60, section_plan=repeated, section_line_index=0)
+
+    assert first.family == repeated.family == "chorus"
+    assert first.theme_intervals
+    assert first.theme_intervals == repeated.theme_intervals
+    assert first.line_registers == repeated.line_registers
+    assert first.line_contours == repeated.line_contours
+    assert first_line.intervals == repeated_line.intervals
+    assert first_line.contour == repeated_line.contour
+    assert verse.family == "verse"
+
+
+def test_section_final_phrase_resolves_to_the_tonic():
+    engine = PhraseMelodyEngine(seed=33)
+    plan = engine.plan_phrase(
+        12, 60, section_final=True, section_cadence_strength=1.0
+    )
+    notes = engine.render_phrase(
+        plan, root=60, scale=SCALES["C Major"], low=36, high=84
+    )
+    assert len(notes) == 12
+    assert notes[-1] % 12 == 0
+
+
+def test_section_planning_runs_once_per_nonempty_section_and_marks_its_final_line():
+    class SectionSpy(PhraseMelodyEngine):
+        def __init__(self):
+            super().__init__(seed=34)
+            self.sections = []
+            self.phrases = []
+
+        def plan_section(self, name, line_lengths, register, low, high):
+            self.sections.append((name, tuple(line_lengths)))
+            return super().plan_section(name, line_lengths, register, low, high)
+
+        def plan_phrase(self, length, register, contour_bias=0.0, **kwargs):
+            self.phrases.append(
+                {
+                    "register": register,
+                    "family": kwargs.get("section_plan").family,
+                    "line_index": kwargs.get("section_line_index"),
+                    "section_final": kwargs.get("section_final"),
+                }
+            )
+            return super().plan_phrase(length, register, contour_bias, **kwargs)
+
+    class SectionParser:
+        def parse(self, _lyrics, _phonemizer):
+            return FakeDocument(
+                sections=[
+                    FakeSection(
+                        lines=[
+                            FakeLine(words=[FakeWord(["a", "ka"])]),
+                            FakeLine(words=[FakeWord(["i", "shi"])]),
+                        ],
+                        name="Verse 1",
+                    ),
+                    FakeSection(
+                        lines=[FakeLine(words=[FakeWord(["a", "ka"])])],
+                        name="Chorus",
+                    ),
+                ]
+            )
+
+    processor = HiroUSTProcessor(GeneratorConfig())
+    processor.lyric_parser = SectionParser()
+    engine = SectionSpy()
+    processor._create_melody_engine = lambda: engine
+    processor.process_lyrics("fixture")
+
+    assert engine.sections == [("Verse 1", (2, 2)), ("Chorus", (2,))]
+    assert [item["section_final"] for item in engine.phrases] == [False, True, True]
+    assert engine.phrases[0]["family"] == "verse"
+    assert engine.phrases[2]["family"] == "chorus"
+    assert engine.phrases[2]["register"] > engine.phrases[0]["register"]
+
+
+def test_section_final_stepwise_phrase_resolves_to_the_tonic():
+    engine = PhraseMelodyEngine(seed=35)
+    notes = engine.render_stepwise(
+        12, root=60, scale=SCALES["C Major"], low=36, high=84,
+        register=60, section_final=True, section_cadence_strength=1.0,
+    )
+    assert notes[-1] % 12 == 0
 
 
 def test_word_pause_is_shorter_than_line_pause():
