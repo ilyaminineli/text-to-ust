@@ -113,10 +113,11 @@ class LyricDocument:
     @property
     def kanji_word_count(self) -> int:
         return sum(
-            word.kanji_count
+            1
             for section in self.sections
             for line in section.lines
             for word in line.words
+            if word.kanji_count
         )
 
 
