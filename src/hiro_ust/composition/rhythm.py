@@ -34,7 +34,7 @@ class RhythmPlan:
 class RhythmPlanner:
     """Fit desired note lengths to a shared rhythmic grid and meter."""
 
-    DEFAULT_STEPS = (1, 2, 3, 4, 6, 8, 12, 16, 24, 32)
+    DEFAULT_STEPS = tuple(range(1, 33))
 
     def __init__(
         self,
@@ -249,40 +249,58 @@ class RhythmPlanner:
         candidates: Sequence[int],
         fixed: Mapping[int, int],
     ) -> list[int]:
-        """Fit a target total without a native solver, keeping output deterministic."""
-        result = [
-            int(fixed[index])
-            if index in fixed
-            else min(candidates, key=lambda value: (abs(value - wanted), value))
-            for index, wanted in enumerate(desired)
+        """Find the minimum-deviation exact sum using deterministic DP."""
+        option_lists = [
+            [int(fixed[index])] if index in fixed else list(candidates)
+            for index in range(len(desired))
         ]
-        delta = target - sum(result)
-        while delta:
-            options = []
-            for index, current in enumerate(result):
-                if index in fixed:
-                    continue
-                alternatives = [
-                    value for value in candidates
-                    if (value - current) * delta > 0
-                    and abs(value - current) <= abs(delta)
-                ]
-                for value in alternatives:
-                    options.append(
-                        (
-                            abs(value - desired[index]) - abs(current - desired[index]),
-                            index,
-                            value,
+        minimum_remaining = [0] * (len(desired) + 1)
+        maximum_remaining = [0] * (len(desired) + 1)
+        for index in range(len(desired) - 1, -1, -1):
+            minimum_remaining[index] = (
+                minimum_remaining[index + 1] + min(option_lists[index])
+            )
+            maximum_remaining[index] = (
+                maximum_remaining[index + 1] + max(option_lists[index])
+            )
+
+        # total -> (cost, chosen durations)
+        states: dict[int, tuple[int, tuple[int, ...]]] = {0: (0, ())}
+        for index, options in enumerate(option_lists):
+            next_states: dict[int, tuple[int, tuple[int, ...]]] = {}
+            for subtotal, (cost, path) in states.items():
+                for duration in options:
+                    next_total = subtotal + int(duration)
+                    if next_total + minimum_remaining[index + 1] > target:
+                        continue
+                    if next_total + maximum_remaining[index + 1] < target:
+                        continue
+                    candidate_cost = cost + abs(int(duration) - desired[index])
+                    current = next_states.get(next_total)
+                    candidate_path = path + (int(duration),)
+                    if (
+                        current is None
+                        or candidate_cost < current[0]
+                        or (
+                            candidate_cost == current[0]
+                            and candidate_path < current[1]
                         )
-                    )
-            if not options:
-                raise ValueError(
-                    "target duration cannot be represented by available note values"
-                )
-            _, index, value = min(options)
-            delta -= value - result[index]
-            result[index] = value
-        return result
+                    ):
+                        next_states[next_total] = (
+                            candidate_cost,
+                            candidate_path,
+                        )
+            states = next_states
+            if not states:
+                break
+
+        solution = states.get(int(target))
+        if solution is None:
+            raise ValueError(
+                "target duration cannot be represented by available note values"
+            )
+        return list(solution[1])
+
 
 
 __all__ = ["RhythmicNote", "RhythmPlan", "RhythmPlanner"]
