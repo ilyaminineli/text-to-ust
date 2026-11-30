@@ -33,6 +33,31 @@ class MelodyPolicy:
 
 
 @dataclass(frozen=True)
+class FormSectionPlan:
+    """One section's role and transition targets within the complete song form."""
+
+    name: str
+    family: str
+    role: str
+    form_index: int
+    previous_family: str
+    next_family: str
+    transition_in: str
+    transition_out: str
+    register_shift: int
+    entry_shift: float
+    cadence_pitch_class: int
+    cadence_strength: float
+
+
+@dataclass(frozen=True)
+class FormPlan:
+    """Document-wide plan coordinating the order and return of song sections."""
+
+    sections: tuple[FormSectionPlan, ...]
+
+
+@dataclass(frozen=True)
 class SectionPlan:
     """A shared melodic identity and developmental arc for one lyric section."""
 
@@ -42,6 +67,14 @@ class SectionPlan:
     line_contours: tuple[str, ...]
     theme_intervals: tuple[int, ...] = ()
     cadence_strength: float = 0.96
+    form_role: str = "section"
+    form_index: int = 0
+    previous_family: str = ""
+    next_family: str = ""
+    transition_in: str = "flow"
+    transition_out: str = "flow"
+    entry_shift: float = 0.0
+    cadence_pitch_class: int | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +90,9 @@ class PhrasePlan:
     section_line_index: int = 0
     section_final: bool = False
     section_cadence_strength: float = 0.96
+    transition_in: str = "flow"
+    entry_shift: float = 0.0
+    cadence_pitch_class: int | None = None
 
 
 class PhraseMelodyEngine:
@@ -175,6 +211,156 @@ class PhraseMelodyEngine:
             return "interlude"
         return compact or "main"
 
+    @staticmethod
+    def _pitch_class_distance(first: int, second: int) -> int:
+        distance = (int(first) - int(second)) % 12
+        return min(distance, 12 - distance)
+
+    def plan_form(
+        self,
+        sections: Sequence[tuple[str, Sequence[int]]],
+        *,
+        register: int,
+        low: int,
+        high: int,
+        root: int,
+        scale: Sequence[int],
+    ) -> FormPlan:
+        """Plan transitions and thematic returns across the complete lyric form."""
+        normalized = [
+            (str(name or "Main"), self._section_family(name), tuple(lengths))
+            for name, lengths in sections
+        ]
+        families = [family for _, family, _ in normalized]
+        chorus_indices = [
+            index for index, family in enumerate(families) if family == "chorus"
+        ]
+        last_chorus = chorus_indices[-1] if chorus_indices else -1
+        planned: list[FormSectionPlan] = []
+        scale_offsets = tuple(int(value) for value in scale) or (0,)
+        tonic_offset = scale_offsets[0]
+
+        for index, (name, family, _) in enumerate(normalized):
+            previous = families[index - 1] if index else ""
+            following = families[index + 1] if index + 1 < len(families) else ""
+            explicit_final = "final" in name.casefold()
+            bridge_before_final = (
+                index == last_chorus
+                and any(value == "bridge" for value in families[:index])
+            )
+            is_final_chorus = (
+                family == "chorus"
+                and index == last_chorus
+                and (
+                    explicit_final
+                    or bridge_before_final
+                    or len(chorus_indices) > 1
+                    or index == len(families) - 1
+                )
+            )
+            role = "final_chorus" if is_final_chorus else family
+
+            if previous == "bridge" and family == "chorus":
+                transition_in = "return"
+            elif family == "chorus" and previous in {"verse", "pre_chorus"}:
+                transition_in = "lift"
+            elif family == "pre_chorus":
+                transition_in = "build"
+            elif family == "bridge":
+                transition_in = "contrast"
+            elif previous == "chorus" and family == "verse":
+                transition_in = "release"
+            elif family == "outro":
+                transition_in = "resolve"
+            else:
+                transition_in = "flow"
+
+            if not following:
+                transition_out = "resolve"
+            elif following == "chorus":
+                transition_out = "set_up_chorus"
+            elif following == "pre_chorus":
+                transition_out = "build"
+            elif following == "bridge":
+                transition_out = "contrast"
+            elif family == "chorus" and following == "verse":
+                transition_out = "release"
+            elif family == "bridge" and following == "chorus":
+                transition_out = "prepare_return"
+            else:
+                transition_out = "flow"
+
+            family_register_shift = {
+                "verse": 0,
+                "pre_chorus": 1,
+                "chorus": 0,
+                "bridge": -1,
+                "intro": -1,
+                "outro": -1,
+                "interlude": -1,
+            }
+            register_shift = family_register_shift.get(family, 0)
+            if is_final_chorus:
+                register_shift += 3
+            elif transition_in == "return":
+                register_shift += 1
+
+            if transition_in == "lift":
+                entry_shift = 1.5
+            elif transition_in == "return":
+                entry_shift = 2.5
+            elif transition_in == "build":
+                entry_shift = 0.75
+            elif transition_in == "contrast":
+                entry_shift = -2.0
+            elif transition_in == "release":
+                entry_shift = -1.5
+            elif transition_in == "resolve":
+                entry_shift = -1.0
+            else:
+                entry_shift = 0.0
+
+            # Open scale tones prepare transitions; only the final section
+            # closes on tonic.
+            if not following:
+                cadence_degree = 0
+                cadence_strength = 0.99
+            elif following in {"chorus", "pre_chorus"}:
+                cadence_degree = 7
+                cadence_strength = 0.9
+            elif following == "bridge":
+                cadence_degree = 5
+                cadence_strength = 0.84
+            elif following == "outro":
+                cadence_degree = 0
+                cadence_strength = 0.92
+            else:
+                cadence_degree = 7
+                cadence_strength = 0.82
+
+            desired_offset = tonic_offset + cadence_degree
+            cadence_offset = min(
+                scale_offsets,
+                key=lambda value: self._pitch_class_distance(value, desired_offset),
+            )
+            planned.append(
+                FormSectionPlan(
+                    name=name,
+                    family=family,
+                    role=role,
+                    form_index=index,
+                    previous_family=previous,
+                    next_family=following,
+                    transition_in=transition_in,
+                    transition_out=transition_out,
+                    register_shift=register_shift,
+                    entry_shift=entry_shift,
+                    cadence_pitch_class=(int(root) + cadence_offset) % 12,
+                    cadence_strength=cadence_strength,
+                )
+            )
+        return FormPlan(sections=tuple(planned))
+
     def plan_section(
         self,
         name: str,
@@ -182,9 +368,13 @@ class PhraseMelodyEngine:
         register: int,
         low: int,
         high: int,
+        form_context: FormSectionPlan | None = None,
     ) -> SectionPlan:
         """Create a multi-line register, contour, and motif identity for a section."""
-        family = self._section_family(name)
+        family = (
+            form_context.family if form_context is not None
+            else self._section_family(name)
+        )
         lengths = tuple(max(1, int(value)) for value in line_lengths)
         line_count = len(lengths)
         register_offsets = {
@@ -201,6 +391,8 @@ class PhraseMelodyEngine:
             "interlude": ("wave", "arch"),
         }
         pattern = contour_patterns.get(family, ("arch", "wave", "arch", "fall"))
+        if form_context is not None and form_context.role == "final_chorus":
+            pattern = ("arch", "rise", "late_peak", "arch")
         registers: list[int] = []
         contours: list[str] = []
         for index in range(line_count):
@@ -222,7 +414,10 @@ class PhraseMelodyEngine:
             else:
                 development = 0.8 * math.sin(math.pi * progress)
             target = int(round(
-                register + register_offsets.get(family, 0.0) + development
+                register
+                + (form_context.register_shift if form_context is not None else 0)
+                + register_offsets.get(family, 0.0)
+                + development
             ))
             registers.append(max(int(low), min(int(high), target)))
             pattern_position = (
@@ -231,6 +426,14 @@ class PhraseMelodyEngine:
                 else int(round(progress * (len(pattern) - 1)))
             )
             contours.append(pattern[pattern_position])
+
+        if contours and form_context is not None:
+            if form_context.transition_out == "set_up_chorus":
+                contours[-1] = "late_peak"
+            elif form_context.transition_out == "contrast":
+                contours[-1] = "fall"
+            if form_context.transition_in == "return":
+                contours[0] = "arch"
 
         theme: tuple[int, ...] = ()
         if self.use_motifs:
@@ -250,6 +453,25 @@ class PhraseMelodyEngine:
             line_registers=tuple(registers),
             line_contours=tuple(contours),
             theme_intervals=theme,
+            form_role=form_context.role if form_context is not None else "section",
+            form_index=form_context.form_index if form_context is not None else 0,
+            previous_family=(
+                form_context.previous_family if form_context is not None else ""
+            ),
+            next_family=form_context.next_family if form_context is not None else "",
+            transition_in=(
+                form_context.transition_in if form_context is not None else "flow"
+            ),
+            transition_out=(
+                form_context.transition_out if form_context is not None else "flow"
+            ),
+            entry_shift=form_context.entry_shift if form_context is not None else 0.0,
+            cadence_pitch_class=(
+                form_context.cadence_pitch_class if form_context is not None else None
+            ),
+            cadence_strength=(
+                form_context.cadence_strength if form_context is not None else 0.96
+            ),
         )
 
     def plan_phrase(
@@ -324,8 +546,17 @@ class PhraseMelodyEngine:
             section_family=section_plan.family if section_plan is not None else "",
             section_line_index=section_index,
             section_final=bool(section_final),
-            section_cadence_strength=max(
-                0.0, min(1.0, float(section_cadence_strength))
+            section_cadence_strength=(
+                section_plan.cadence_strength
+                if section_plan is not None
+                else max(0.0, min(1.0, float(section_cadence_strength)))
+            ),
+            transition_in=(
+                section_plan.transition_in if section_plan is not None else "flow"
+            ),
+            entry_shift=section_plan.entry_shift if section_plan is not None else 0.0,
+            cadence_pitch_class=(
+                section_plan.cadence_pitch_class if section_plan is not None else None
             ),
         )
 
@@ -350,6 +581,7 @@ class PhraseMelodyEngine:
         start_target = float(plan.register)
         if self.history:
             start_target = 0.78 * start_target + 0.22 * self.history[-1]
+            start_target += plan.entry_shift
         current = min(pool, key=lambda note: abs(note - start_target))
         result: list[int] = []
         roles_at = {
@@ -415,6 +647,7 @@ class PhraseMelodyEngine:
                 result, pool, root=root, scale=scale, register=plan.register,
                 strength=plan.section_cadence_strength,
                 max_interval=max(large_limit, 7),
+                target_pitch_class=plan.cadence_pitch_class,
             )
         elif len(result) >= 2:
             line_strength = plan.cadence_strength * (
@@ -448,12 +681,17 @@ class PhraseMelodyEngine:
         register: int,
         strength: float,
         max_interval: int,
+        target_pitch_class: int | None = None,
     ) -> None:
-        """Give the final sung note a stronger, register-aware tonic landing."""
+        """Land on a planned scale tone to close or lead into the next section."""
         if len(result) < 2 or self.rng.random() >= max(0.0, min(1.0, strength)):
             return
-        tonic_pc = (int(root) + int(scale[0])) % 12
-        candidates = [note for note in pool if note % 12 == tonic_pc]
+        target_pc = (
+            (int(root) + int(scale[0])) % 12
+            if target_pitch_class is None
+            else int(target_pitch_class) % 12
+        )
+        candidates = [note for note in pool if note % 12 == target_pc]
         if not candidates:
             return
         previous = result[-2]
@@ -479,6 +717,7 @@ class PhraseMelodyEngine:
         word_roles: Sequence[str] = (),
         section_final: bool = False,
         section_cadence_strength: float = 0.96,
+        section_cadence_pitch_class: int | None = None,
     ) -> list[int]:
         """Generate one line note-by-note while honoring its word boundaries."""
         if length <= 0:
@@ -561,10 +800,15 @@ class PhraseMelodyEngine:
         if section_final:
             self._resolve_section_cadence(
                 result, pool, root=root, scale=scale, register=register,
-                strength=section_cadence_strength, max_interval=max(large_limit, 7),
+                strength=section_cadence_strength,
+                max_interval=max(large_limit, 7),
+                target_pitch_class=section_cadence_pitch_class,
             )
         self.history.extend(result)
         return result
 
 
-__all__ = ["MelodyPolicy", "PhraseMelodyEngine", "PhrasePlan", "SectionPlan"]
+__all__ = [
+    "MelodyPolicy", "PhraseMelodyEngine", "PhrasePlan", "SectionPlan",
+    "FormPlan", "FormSectionPlan",
+]
