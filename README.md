@@ -159,7 +159,7 @@ The parser keeps the original lyric lines and groups whitespace-separated units 
 
 Hiro now creates a canonical, format-independent score with explicit MIDI pitches, tick positions, durations, sections, tempo and time signature. The generated score is available as `processor.last_score` to downstream analysis and interchange tools.
 
-The rhythmic allocator uses OR-Tools CP-SAT to fit desired phoneme durations to a quantized phrase duration while respecting fixed short notes and word pauses. The phrase optimizer then applies scale, tessitura, leap, cadence and optional chord-tone constraints. USTX exports also receive a section-aware dynamics curve shaped around phrase arcs and content-word accents. These systems and their settings are configurable through `GeneratorConfig`:
+The rhythmic allocator uses OR-Tools CP-SAT to fit desired mora durations to a quantized phrase duration while respecting short gemination notes and word pauses. Japanese prosody weights vowels, consonant-vowel morae, nasals and gemination differently, and sentence punctuation shapes the pause before the next lyric line. Repeated phoneme phrases can recall both their interval contour and rhythmic proportions; final-chorus returns can be lifted and augmented. After phrase planning, a whole-song optimizer refines the complete score while respecting section cadences and relaxing constraints at phrase boundaries. USTX exports also receive a section-aware dynamics curve shaped around phrase arcs and content-word accents. These systems and their settings are configurable through `GeneratorConfig`:
 
 ```python
 from hiro_ust import GeneratorConfig, HiroUSTProcessor
@@ -170,6 +170,7 @@ config = GeneratorConfig(
     rhythm_grid=60,
     meter_aware_rhythm=True,
     melody_optimization_enabled=True,
+    song_optimization_enabled=True,
     max_preferred_leap=7,
     harmony_progression="I, V, vi, IV",
     harmony_mode="auto",
@@ -190,7 +191,7 @@ from hiro_ust.analysis import write_midi
 write_midi(processor.last_score, "song.mid")
 ```
 
-The optional OpenJTalk adapter is exposed through `hiro_ust.language.OpenJTalkAnalyzer`. It does not silently replace the existing Kuroshiro/Kuromoji reading pipeline or pass OpenJTalk phones into the Presamp phonemizer. Optional librosa analysis is available through `hiro_ust.analysis.analyze_rendered_audio` for rendered WAV/audio files.
+The optional OpenJTalk adapter is exposed through `hiro_ust.language.OpenJTalkAnalyzer`. The built-in `JapaneseProsodyPlanner` does not require OpenJTalk and currently operates on Hiro's phoneme tokens. It does not silently replace the existing Kuroshiro/Kuromoji reading pipeline or pass OpenJTalk phones into the Presamp phonemizer. Optional librosa analysis is available through `hiro_ust.analysis.analyze_rendered_audio` for rendered WAV/audio files.
 
 ## Melody and preview
 
