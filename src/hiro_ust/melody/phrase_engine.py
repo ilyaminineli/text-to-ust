@@ -92,13 +92,19 @@ class PhraseMelodyEngine:
 
     def _motif(self, length: int) -> tuple[int, ...]:
         steps = []
-        repeat_cutoff = max(0.0, self.policy.repeat_probability)
-        step_cutoff = repeat_cutoff + max(0.0, self.policy.step_probability)
+        repeat_weight = max(0.0, self.policy.repeat_probability)
+        step_weight = max(0.0, self.policy.step_probability)
+        leap_weight = max(0.0, self.policy.leap_probability)
+        total_weight = repeat_weight + step_weight + leap_weight
+        if total_weight <= 0:
+            repeat_weight, step_weight, leap_weight = 0.12, 0.62, 0.16
+            total_weight = repeat_weight + step_weight + leap_weight
+
         for _ in range(max(1, length - 1)):
-            r = self.rng.random()
-            if r < repeat_cutoff:
+            choice = self.rng.random() * total_weight
+            if choice < repeat_weight:
                 step = 0
-            elif r < step_cutoff:
+            elif choice < repeat_weight + step_weight:
                 step = self.rng.choice((-2, -1, 1, 2))
             else:
                 step = self.rng.choice((-5, -4, 3, 4, 5))
