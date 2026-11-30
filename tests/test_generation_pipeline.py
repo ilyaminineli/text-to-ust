@@ -1,0 +1,157 @@
+import random
+from dataclasses import dataclass
+
+import yaml
+
+from hiro_ust.config import GeneratorConfig
+from hiro_ust.core import HiroUSTProcessor
+from hiro_ust.generator import USTWriter
+from hiro_ust.generator.ustx_writer import USTXWriter, _is_vowel
+from hiro_ust.melody import SCALES
+from hiro_ust.melody.phrase_engine import PhraseMelodyEngine
+
+
+@dataclass
+class FakeWord:
+    phonemes: list[str]
+
+
+@dataclass
+class FakeLine:
+    words: list[FakeWord]
+
+
+@dataclass
+class FakeSection:
+    lines: list[FakeLine]
+
+
+@dataclass
+class FakeDocument:
+    sections: list[FakeSection]
+
+
+class FakeLyricParser:
+    def __init__(self, phonemes: list[str]):
+        self.document = FakeDocument(
+            sections=[FakeSection(lines=[FakeLine(words=[FakeWord(phonemes)])])]
+        )
+
+    def parse(self, _lyrics, _phonemizer):
+        return self.document
+
+
+def make_processor(**config_values):
+    processor = HiroUSTProcessor(GeneratorConfig(**config_values))
+    processor.lyric_parser = FakeLyricParser(["a", "ka", "i", "shi"] * 8)
+    return processor
+
+
+def get_ustx_notes(text: str):
+    project = yaml.safe_load(text)
+    return project["voice_parts"][0]["notes"]
+
+
+def test_root_note_transposes_scale_within_voice_range():
+    c_major = PhraseMelodyEngine._scale_notes(60, SCALES["C Major"], 48, 76)
+    d_major = PhraseMelodyEngine._scale_notes(62, SCALES["C Major"], 48, 76)
+
+    assert 60 in c_major
+    assert 60 not in d_major
+    assert 62 in d_major
+    assert all(48 <= note <= 76 for note in d_major)
+
+
+def test_motif_setting_disables_motif_storage_and_reuse():
+    engine = PhraseMelodyEngine(seed=12, use_motifs=False)
+
+    for _ in range(5):
+        engine.plan_phrase(5, 60)
+
+    assert engine.motifs == []
+
+
+def test_stepwise_mode_returns_bounded_note_sequence():
+    engine = PhraseMelodyEngine(seed=24)
+    notes = engine.render_stepwise(
+        16,
+        root=60,
+        scale=SCALES["Major Pentatonic"],
+        low=48,
+        high=76,
+        register=60,
+    )
+
+    assert len(notes) == 16
+    assert all(note in PhraseMelodyEngine._scale_notes(
+        60, SCALES["Major Pentatonic"], 48, 76
+    ) for note in notes)
+
+
+def test_melodic_movement_preset_changes_leap_probability():
+    tight = HiroUSTProcessor(GeneratorConfig(intone_level="Tight (1)"))
+    wild = HiroUSTProcessor(GeneratorConfig(intone_level="Wild (5)"))
+
+    assert tight.melody.policy.leap_probability < wild.melody.policy.leap_probability
+
+
+def test_vowel_extension_probability_changes_vowel_note_length():
+    fixed = make_processor(stretch_prob=0.0, length_var=0.0, base_length=480)
+    extended = make_processor(stretch_prob=1.0, length_var=0.0, base_length=480)
+
+    assert fixed._note_length("a", random.Random(7)) == 480
+    assert extended._note_length("a", random.Random(7)) > 480
+
+
+def test_quarter_tone_mode_is_serialized_and_repeatable_in_ustx():
+    processor = make_processor(quartertone_mode=True, seed=41)
+    first = processor.process_lyrics("fixture")
+    second = processor.process_lyrics("fixture")
+
+    notes = get_ustx_notes(first)
+    assert first == second
+    assert any(note.get("tuning", 0) != 0 for note in notes)
+
+
+def test_classic_ust_quarter_tone_uses_pitch_bend():
+    writer = USTWriter("test", 120)
+    writer.add_note(
+        length=480,
+        lyric="あ",
+        note_num=60.5,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="0,10,35,0,100,100,0",
+    )
+
+    output = writer.finalize()
+    assert "NoteNum=60" in output
+    assert "PBY=25" in output
+
+
+def test_ustx_quarter_tone_uses_native_tuning_and_keeps_phoneme_offsets():
+    writer = USTXWriter("test", 120)
+    writer.add_note(
+        length=480,
+        lyric="あ",
+        note_num=60.5,
+        pre_utter=25,
+        voice_overlap=10,
+        intensity=80,
+        envelope="0,10,35,0,100,100,0",
+    )
+
+    note = get_ustx_notes(writer.finalize())[0]
+    assert note["tone"] == 60
+    assert note["tuning"] == 50
+    assert note["phoneme_overrides"] == [
+        {"index": 0, "preutterDelta": 25.0, "overlapDelta": 10.0}
+    ]
+
+
+def test_ustx_expression_recognizes_japanese_vowels():
+    assert _is_vowel("あ")
+    assert _is_vowel("か")
+    assert _is_vowel("きゃ")
+    assert not _is_vowel("ん")
