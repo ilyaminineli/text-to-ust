@@ -285,3 +285,142 @@ def test_processor_can_also_build_the_canonical_score_for_classic_ust():
     assert "[#TRACKEND]" in output
     assert processor.last_score is not None
     assert processor.last_score.duration_ticks == 480
+
+
+def test_vocal_profile_derives_comfortable_tessitura_inside_absolute_range():
+    from hiro_ust.voice.profile import VocalProfile
+
+    profile = VocalProfile.from_range(48, 76, preferred_leap=8)
+
+    assert (profile.absolute_low, profile.absolute_high) == (48, 76)
+    assert (profile.comfortable_low, profile.comfortable_high) == (51, 73)
+    assert profile.preferred_leap == 8
+
+
+def test_melody_optimizer_keeps_notes_in_scale_and_enforces_cadence():
+    from hiro_ust.composition import MelodyConstraintOptimizer
+    from hiro_ust.voice.profile import VocalProfile
+
+    optimizer = MelodyConstraintOptimizer(seed=21)
+    profile = VocalProfile.from_range(48, 76)
+    targets = [60, 67, 72, 71, 68]
+    positions = [0, 240, 480, 720, 960]
+
+    result = optimizer.optimize(
+        targets,
+        positions,
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        profile=profile,
+        cadence_pitch_class=0,
+    )
+
+    assert len(result.pitches) == len(targets)
+    assert result.pitches[-1] % 12 == 0
+    assert all(48 <= pitch <= 76 for pitch in result.pitches)
+    assert all((pitch - 60) % 12 in {0, 2, 4, 5, 7, 9, 11} for pitch in result.pitches)
+
+
+def test_melody_optimizer_prefers_chord_tone_on_accented_note():
+    from hiro_ust.composition import HarmonyPlanner, MelodyConstraintOptimizer
+    from hiro_ust.voice.profile import VocalProfile
+
+    harmony = HarmonyPlanner().plan_progression(
+        "C", "major", ["I"], ticks_per_bar=1920
+    )
+    result = MelodyConstraintOptimizer(seed=22).optimize(
+        [61],
+        [0],
+        root=60,
+        scale=list(range(12)),
+        profile=VocalProfile.from_range(48, 76),
+        harmony_plan=harmony,
+        accent_indices=[0],
+    )
+
+    assert result.pitches[0] % 12 in {0, 4, 7}
+
+
+def test_harmony_progression_loops_across_song_bars():
+    harmony = HarmonyPlanner().plan_progression(
+        "C", "major", ["I", "V", "vi", "IV"],
+        ticks_per_bar=1920,
+        loop=True,
+    )
+
+    assert harmony.chord_at(0) == harmony.chord_at(4 * 1920)
+    assert harmony.chord_at(1920).roman_numeral == "V"
+
+
+def test_processor_connects_optional_harmony_progression_to_pitch_optimization():
+    class Word:
+        phonemes = ["a", "ka", "i", "shi"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = "。"
+
+    class Section:
+        name = "Verse 1"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            harmony_progression="I, V, vi, IV",
+            harmony_mode="major",
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    output = processor.process_lyrics("fixture", output_format="ustx")
+    project = yaml.safe_load(output)
+
+    assert processor.harmony_plan is not None
+    assert [event.roman_numeral for event in processor.harmony_plan.events] == [
+        "I", "V", "vi", "IV"
+    ]
+    assert len(project["voice_parts"][0]["notes"]) == 4
+
+
+def test_ustx_key_metadata_uses_the_actual_scale_tonic():
+    class Word:
+        phonemes = ["a", "i"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = ""
+
+    class Section:
+        name = "Main"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            root_key=60,
+            scale="G Major",
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    project = yaml.safe_load(processor.process_lyrics("fixture", output_format="ustx"))
+
+    assert processor.last_score.key_signature == "G major"
+    assert project["key"] == 1
