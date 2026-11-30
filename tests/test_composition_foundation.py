@@ -518,3 +518,147 @@ def test_processor_can_disable_expression_curve_generation():
 
     assert processor.last_expression_plan is None
     assert project["voice_parts"][0]["curves"] == []
+
+
+def test_song_optimizer_enforces_independent_section_cadences():
+    from hiro_ust.composition import MelodyConstraintOptimizer
+    from hiro_ust.voice.profile import VocalProfile
+
+    score = Score(
+        name="two-section-cadences",
+        notes=[
+            ScoreNote(0, 240, 60, "あ", section_index=0, line_index=0),
+            ScoreNote(240, 240, 62, "い", section_index=0, line_index=0),
+            ScoreNote(1920, 240, 64, "う", section_index=1, line_index=0),
+            ScoreNote(2160, 240, 65, "え", section_index=1, line_index=0),
+        ],
+        sections=[
+            ScoreSection("Verse", 0, 480, 0, "verse", "verse"),
+            ScoreSection("Final", 1920, 2400, 1, "chorus", "final_chorus"),
+        ],
+    )
+
+    result = MelodyConstraintOptimizer(seed=54).optimize_song(
+        score,
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        profile=VocalProfile.from_range(48, 76),
+        section_cadences={0: 7, 1: 0},
+    )
+
+    assert result.solver in {"ortools-cp-sat", "dynamic-programming"}
+    assert score.notes[1].pitch % 12 == 7
+    assert score.notes[3].pitch % 12 == 0
+    score.validate()
+
+
+def test_song_optimizer_keeps_gemination_note_fixed():
+    from hiro_ust.composition import MelodyConstraintOptimizer
+    from hiro_ust.voice.profile import VocalProfile
+
+    score = Score(
+        name="small-tsu",
+        notes=[
+            ScoreNote(0, 60, 60, "っ", phoneme="っ", section_index=0),
+            ScoreNote(60, 240, 62, "あ", phoneme="a", section_index=0),
+        ],
+    )
+    original = score.notes[0].pitch
+
+    MelodyConstraintOptimizer(seed=55).optimize_song(
+        score,
+        root=60,
+        scale=[0, 2, 4, 5, 7, 9, 11],
+        profile=VocalProfile.from_range(48, 76),
+    )
+
+    assert score.notes[0].pitch == original
+
+
+def test_song_optimizer_relaxes_transition_cost_at_phrase_boundaries():
+    from hiro_ust.composition import MelodyConstraintOptimizer
+    from hiro_ust.voice.profile import VocalProfile
+
+    optimizer = MelodyConstraintOptimizer(seed=56)
+    result = optimizer.optimize(
+        [48, 76],
+        [0, 1920],
+        root=60,
+        scale=list(range(12)),
+        profile=VocalProfile.from_range(48, 76, preferred_leap=2),
+        phrase_boundary_indices=[1],
+    )
+
+    assert result.pitches[0] == 48
+    assert result.pitches[1] == 76
+
+
+def test_classic_writer_pitch_updates_include_small_tsu_and_quartertones():
+    writer = USTWriter("pitch-update", 120)
+    writer.add_small_tsu(60, length=60)
+    writer.add_note(
+        length=240,
+        lyric="あ",
+        note_num=62,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+
+    writer.set_note_pitch(0, 60)
+    writer.set_note_pitch(1, 62.5)
+    output = writer.finalize()
+
+    assert "[#0000]\nLength=60\nLyric=っ\nNoteNum=60" in output
+    assert "NoteNum=62\n" in output
+    assert "PBS=0;0\nPBW=10\nPBY=25" in output
+
+
+def test_processor_serializes_the_final_whole_song_score_pitches():
+    class Word:
+        phonemes = ["a", "ka", "i", "shi"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = "。"
+
+    class Section:
+        name = "Verse 1"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            melody_optimization_enabled=True,
+            song_optimization_enabled=True,
+            length_var=0,
+            stretch_prob=0,
+            quartertone_mode=True,
+        )
+    )
+    processor.lyric_parser = Parser()
+    project = yaml.safe_load(
+        processor.process_lyrics("fixture", output_format="ustx")
+    )
+    notes = project["voice_parts"][0]["notes"]
+
+    assert processor.last_score is not None
+    assert len(notes) == len(processor.last_score.notes)
+    for serialized, score_note in zip(notes, processor.last_score.notes):
+        assert serialized["tone"] + serialized.get("tuning", 0) / 100 == pytest.approx(
+            score_note.pitch
+        )
+
+
+def test_generator_config_can_disable_song_level_optimization():
+    config = GeneratorConfig(song_optimization_enabled=False)
+
+    assert config.song_optimization_enabled is False
