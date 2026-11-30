@@ -1,199 +1,104 @@
-# Hiro UST — Architecture & Developer Guide
+# Hiro UST — Architecture
 
-Hiro UST is a procedural lyric-to-UST engine. The long-term goal is not merely to convert text into notes, but to model enough linguistic, melodic, and expressive information to produce a convincing starting point for UTAU tuning.
+Hiro converts Japanese lyric text into UST/USTX note data. The GUI is built with PySide6; the parsing and generation code lives in modules that can also be called from Python.
 
-## Pipeline
+## Generation pipeline
 
 ```text
 Lyrics
   ↓
-Song / section parser
+Section and whitespace-unit parsing
   ↓
-Japanese normalization + mora parsing
+Japanese reading analysis
   ↓
-Phoneme / accent analysis
+Mora parsing and phonemization
   ↓
-Phrase-aware melody generation
+Phrase melody planning
   ↓
-Note timing + pitch decisions
-  ↓
-Expression / pitch-bend decisions
+Note timing and pitch selection
   ↓
 UST / USTX serialization
 ```
 
-Each stage should remain independent of the file format used at the final stage.
+The serializer should handle file-format fields. It should not make linguistic or melody decisions.
 
 ## Main components
 
+### `analyzer/`
+
+`JapaneseAnalyzer` uses the repository's Kuroshiro/Kuromoji bridge and bundled dictionary to obtain Japanese readings. The lyric parser receives tokens with surface form, reading, lemma, part of speech, kanji and punctuation flags, and source offsets.
+
+If the bridge is unavailable, the analyzer has a fallback path. Check the reported backend when comparing readings: fallback output may not match the bundled analyzer.
+
 ### `converter/`
-Text normalization and phonetic conversion.
 
-- Japanese Hiragana/Katakana → mora/phoneme representation
-- Romaji → Hiragana → phonemes
-- punctuation preservation for phrase-aware generation
-- language-mode handling
-
-Japanese lyrics are mora-oriented. A sequence such as `きゃ`, `しょ`, and `っ` must not be treated as unrelated characters.
+Normalizes Japanese text and converts kana or supported Romaji forms to UTAU phonemes. The mora trie uses longest-match parsing for combinations such as `きゃ` and `しょ`.
 
 ### `data/`
-Static linguistic tables such as mora mappings and scale data.
 
-The mora trie allows longest-match parsing. This prevents combinations such as `きゃ` from being split into `き` + `ゃ`.
+Contains static data used by the converter and melody code, including mora mappings and scale presets.
+
+### `lyrics.py`
+
+Splits input into section headings and whitespace-separated lyric units, sends the units for reading analysis, and attaches the resulting phonemes. The current parser creates one lyric word per whitespace-separated unit.
 
 ### `melody/`
-Musical decision making.
 
-The melody layer contains both the existing candidate-scoring engine and the newer phrase-first layer. The phrase-first engine plans a phrase contour, register, interval motif, and cadence before rendering individual notes. This is the direction for the next generation system.
+Contains the phrase melody engine and scale definitions. The phrase engine chooses a contour and an interval pattern for each phrase plan, then selects pitches from the configured scale and MIDI range. It keeps a small list of interval patterns for possible reuse during the same run.
 
-Randomness should always be seedable. A fixed seed is useful for debugging, regression tests, and comparing individual algorithm changes.
+In the current processor, a phrase plan is created for each lyric unit. This is narrower than planning across a complete sung line or section.
 
 ### `generator/`
-Converts musical decisions into UST events.
 
-The writer is deliberately kept separate from linguistic analysis. It should know about UST fields, not Japanese grammar.
+Writes the generated notes as UST or USTX. Keep UST-specific fields and serialization here rather than in the analyzer or melody modules.
 
 ### `voice/`
-Voice-specific ranges, presets, envelopes, and phonetic utilities.
 
-Voice configuration should affect generation through explicit parameters rather than hard-coded special cases.
+Contains voice-related ranges, presets, and phonetic utilities. Voicebank-specific behavior should be passed through explicit configuration rather than added as unrelated special cases.
 
 ### `ui/`
-The PySide6 graphical interface. The UI owns controls, file dialogs, settings, preview tables, and presentation styling. It calls `HiroUSTProcessor` but contains no melody-generation rules.
 
-The main window is deliberately editor-like: lyrics on the left, generated-note analysis in the center, and compact musical controls on the right. Generate/export actions stay in the toolbar.
+The PySide6 interface owns the main window, menus, settings, file dialogs, lyric editor, and piano-roll preview. It calls the processor; generation rules should stay outside the widgets.
 
-## Determinism
+## Reproducibility
 
-Hiro uses seeded random generators for procedural decisions. Keep random streams isolated where possible:
+The phrase engine uses a seeded random generator. The processor also uses a seeded generator for note lengths. When debugging a change, keep the input and seed fixed so that output differences are easier to inspect.
 
-```text
-seed
- ├── melody decisions
- ├── timing variation
- ├── expression variation
- └── ornament decisions
-```
+## Japanese lyric handling
 
-This makes it possible to change expression without accidentally changing the melody.
-
-## Japanese linguistic analysis
-
-The `analyzer/` layer is intentionally above the mora converter. `JapaneseAnalyzer` calls the repository's vendored Kuroshiro/Kuromoji build and dictionary through `vendor/kuroshiro_bridge.js`. The rest of Hiro receives a stable `AnalyzerToken` model containing surface form, reading, lemma, POS, kanji flag, punctuation flag, and source offsets.
-
-The intended flow is:
+The parser accepts section headings in square brackets and splits lyric lines at whitespace. Each resulting unit is sent to the Japanese analyzer. Its reading is then passed to the mora-aware phonemizer.
 
 ```text
-surface lyric
+lyric unit
     ↓
 JapaneseAnalyzer
     ↓
-word / morpheme structure
-    ↓
-reading
+Hiragana reading
     ↓
 mora-aware phonemizer
     ↓
 UTAU phonemes
 ```
 
-The analyzer has a safe fallback path when Node.js or the vendored runtime is unavailable, so the editor can still open and inspect lyrics.
-
-## Japanese phonetics
-
-Important units include:
+Important Japanese units include:
 
 - ordinary mora: `か`, `し`, `の`
 - yōon: `きゃ`, `しゅ`, `ちょ`
 - gemination: `っ`
 - moraic nasal: `ん`
-- long vowels: `ー` and orthographic long-vowel patterns
-- punctuation and phrase boundaries
+- long-vowel mark: `ー`
 
-Punctuation is musically meaningful. `、`, `。`, `！`, `？`, and ellipses can eventually influence rests, cadence, intensity, timing, and vibrato.
+Punctuation is retained in the parsed lyric data. The current processor filters punctuation out of the phoneme list before writing notes; punctuation does not yet determine rests or expression.
 
-## Melody model
+## Phrase engine
 
-Hiro should treat melody generation as a candidate-selection problem rather than pure random movement.
+A `PhrasePlan` stores a contour, length, register, and interval sequence. The engine uses the configured scale and MIDI bounds to choose pitches for that plan. If a previous interval pattern has a compatible length, the engine may reuse it.
 
-For each position, possible pitches can be scored using:
+The processor currently calls `plan_phrase` for each whitespace-separated lyric unit. It does not yet plan one continuous melody phrase across a whole line or section.
 
-```text
-scale fit
-+ voice range
-+ previous-pitch distance
-+ phrase contour
-+ Japanese pitch accent
-+ rhythmic position
-+ motif compatibility
-+ cadence tendency
-+ note importance
-```
+## UST and USTX output
 
-The highest-scoring candidates can then be sampled with controlled randomness.
-
-## Motifs
-
-Motifs are represented by interval patterns rather than only absolute MIDI pitches.
-
-For example:
-
-```text
-C → D → E → G
-```
-
-becomes approximately:
-
-```text
-+2 → +2 → +3
-```
-
-The same motif can therefore reappear transposed to another part of the range.
-
-## Pitch accents
-
-Japanese pitch accent should eventually be represented as a contour rather than a single boolean flag. Useful information includes:
-
-- accent type
-- mora count
-- accent nucleus / drop position
-- pre-accent high region
-- post-accent low region
-- phrase-boundary behavior
-
-The accent contour should influence melody and pitch expression, not simply force a fixed MIDI note.
-
-## Expression
-
-The intended expression pipeline is:
-
-```text
-NoteEvent
- ├── pitch
- ├── duration
- ├── lyric
- ├── intensity
- ├── timing
- ├── envelope
- └── pitch curve
-      ├── attack
-      ├── accent movement
-      ├── portamento
-      ├── vibrato
-      └── release
-```
-
-Vibrato should be a decision made from musical context, not a property automatically applied to every note. Long vowels, sustained phrase-final notes, and important notes are stronger candidates than short passing notes.
-
-## Microtones
-
-UST stores integer MIDI note numbers, so fractional pitches such as `60.5` cannot simply be rounded. Hiro represents microtonal offsets using UST pitch-bend information while retaining the nearest MIDI base note.
-
-This distinction is important for quarter-tone and other continuous pitch expressions.
-
-## UST writing
-
-The UST writer is a serialization layer. It should receive complete musical events and serialize them into fields such as:
+The writers serialize note events into the target format. UST fields include:
 
 - `Length`
 - `Lyric`
@@ -208,29 +113,23 @@ The UST writer is a serialization layer. It should receive complete musical even
 - `PBM`
 - `Flags`
 
-Avoid putting linguistic or melody decisions inside the writer.
+UST stores integer note numbers. Pitch bends are represented separately in the output format where supported.
 
-## Testing strategy
+## Testing
 
-Recommended regression categories:
+The repository currently has no checked-in `tests/` directory. Useful regression cases for future tests include:
 
-1. Mora parsing
-2. Romaji conversion
-3. punctuation preservation
-4. small-tsu handling
-5. yōon handling
-6. deterministic generation with a fixed seed
-7. voice-range limits
-8. scale membership
-9. pitch-bend serialization
-10. UST syntax / UTF-8 output
+1. kana and Romaji conversion
+2. yōon and small-tsu handling
+3. kanji readings with and without the Node.js bridge
+4. fixed-seed generation
+5. scale and MIDI-range constraints
+6. UST/USTX output parsing
 
-Golden UST fixtures are particularly useful: the same lyrics, configuration, and seed should produce the same result unless an intentional algorithm change modifies it.
+Golden output fixtures can help detect unintended changes, but generated results should be reviewed musically as well as syntactically.
 
-## Development direction
+## Development notes
 
-The PySide6 migration removes the GUI dependency from the generator and makes the application shell replaceable without changing the musical API.
+The UI and processor are separate, but some controls currently represent planned or partially wired behavior. Before documenting a setting as active, trace it from the widget into `GeneratorConfig` and then into the generation code.
 
-The next milestone is to introduce explicit musical `NoteEvent` and `PhraseEvent` objects. After that, expression can be developed as a separate layer instead of being scattered through UST generation.
-
-Kuromoji/Kuroshiro assets are vendored and now used by the Japanese-analysis layer. They feed structured linguistic information into the lyric pipeline rather than becoming part of the low-level mora converter.
+The next architectural improvement is to define explicit note and phrase data structures shared between planning, expression, preview, and serialization. That would make it easier to add line-level phrase planning without putting those decisions in the writers.
