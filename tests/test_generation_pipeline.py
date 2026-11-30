@@ -9,6 +9,7 @@ from hiro_ust.generator import USTWriter
 from hiro_ust.generator.ustx_writer import USTXWriter, _is_vowel
 from hiro_ust.melody import SCALES
 from hiro_ust.melody.phrase_engine import PhraseMelodyEngine
+from hiro_ust.ui.melody_preview import notes_from_output
 
 
 @dataclass
@@ -155,3 +156,36 @@ def test_ustx_expression_recognizes_japanese_vowels():
     assert _is_vowel("か")
     assert _is_vowel("きゃ")
     assert not _is_vowel("ん")
+
+
+
+def test_piano_roll_preview_keeps_ustx_quarter_tones():
+    writer = USTXWriter("test", 120)
+    writer.add_note(
+        length=480,
+        lyric="あ",
+        note_num=60.5,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+
+    notes = notes_from_output(writer.finalize(), "ustx")
+    assert notes[0].tone == 60.5
+
+
+def test_piano_roll_preview_keeps_classic_ust_quarter_tones():
+    writer = USTWriter("test", 120)
+    writer.add_note(
+        length=480,
+        lyric="あ",
+        note_num=60.5,
+        pre_utter=0,
+        voice_overlap=0,
+        intensity=80,
+        envelope="",
+    )
+
+    notes = notes_from_output(writer.finalize(), "ust")
+    assert notes[0].tone == 60.5
