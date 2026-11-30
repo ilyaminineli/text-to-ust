@@ -123,6 +123,7 @@ composition/harmony.py provides a music21-backed Roman-numeral progression plann
 - analysis.analyze_rendered_audio() uses librosa to measure a rendered file's duration, RMS, zero-crossing rate, median voiced F0 and voiced-frame ratio. It is an analysis tool, not a synthesizer.
 - generator/ustx_writer.py serializes USTX through ruamel.yaml as YAML 1.2, writes key and time-signature metadata from the score configuration, and validates part-level expression curves before serialization.
 - vocal/expression.py creates a bounded part-level dyn curve from the section's form role, phrase-level rise/release, content-word accent points and section ending. expression_planning_enabled=False disables curve generation.
+- The same planner creates deterministic per-note vibrato directives for sustained phrase-ending vowels. It excludes nasal/gemination notes, increases vibrato depth modestly for final-chorus endings, and applies the directives through USTXWriter.set_note_vibrato().
 
 The dependency responsibilities and implementation boundaries are tracked in COMPOSITION_ENGINE_ROADMAP.md.
 
