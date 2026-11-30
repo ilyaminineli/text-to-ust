@@ -41,16 +41,23 @@ class HiroUSTProcessor:
         has_document_notes = False
         for section in doc.sections:
             section_has_notes = False
-            if has_document_notes:
-                writer.add_rest(self.config.base_length * 2)
+            section_gap_pending = has_document_notes
             for line_index, line in enumerate(section.lines):
-                if line_index and section_has_notes:
-                    writer.add_rest(self.config.base_length)
                 line_has_notes = False
+                line_gap_pending = line_index > 0
                 for word in line.words:
                     phonemes = [p for p in word.phonemes if p not in "。、！？,，…"]
                     if not phonemes:
                         continue
+
+                    if section_gap_pending:
+                        writer.add_rest(self.config.base_length * 2)
+                        section_gap_pending = False
+                    elif line_gap_pending:
+                        if section_has_notes:
+                            writer.add_rest(self.config.base_length)
+                        line_gap_pending = False
+
                     if line_has_notes:
                         writer.add_rest(
                             max(HiroConfig.MIN_NOTE_LEN, self.config.base_length // 2)
