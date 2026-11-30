@@ -37,6 +37,7 @@ class USTWriter:
 
     def add_small_tsu(self, root_key: int, length: int = 60) -> None:
         length = max(1, int(length))
+        self._pitch_note_ids.append(self.note_id)
         self.lines.append(
             SMALL_TSU_TEMPLATE.format(
                 note_id=self.note_id, length=length, root_key=int(root_key)
