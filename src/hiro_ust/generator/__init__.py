@@ -99,20 +99,18 @@ class USTWriter:
             raise IndexError("pitch note index is out of range")
         note_id = self._pitch_note_ids[index]
         header = f"[#{note_id:04d}]"
-        start = next(
-            (line_index for line_index, line in enumerate(self.lines) if line == header),
+        block_index = next(
+            (
+                item_index
+                for item_index, block in enumerate(self.lines)
+                if block.startswith(header + "\n")
+            ),
             None,
         )
-        if start is None:
+        if block_index is None:
             raise RuntimeError(f"UST note block {header} was not found")
-        end = next(
-            (
-                line_index
-                for line_index in range(start + 1, len(self.lines))
-                if self.lines[line_index].startswith("[#")
-            ),
-            len(self.lines),
-        )
+
+        block_lines = self.lines[block_index].splitlines()
         rounded = int(round(float(pitch)))
         fraction = float(pitch) - rounded
         pby = int(round(fraction * 50))
@@ -122,11 +120,12 @@ class USTWriter:
             "PBW=": "PBW=10" if pby else "PBW=0",
             "PBY=": f"PBY={pby}",
         }
-        for line_index in range(start + 1, end):
+        for line_index, line in enumerate(block_lines):
             for prefix, replacement in replacements.items():
-                if self.lines[line_index].startswith(prefix):
-                    self.lines[line_index] = replacement
+                if line.startswith(prefix):
+                    block_lines[line_index] = replacement
                     break
+        self.lines[block_index] = "\n".join(block_lines)
 
     def finalize(self) -> str:
         self.lines.append(TRACK_END)
