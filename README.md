@@ -52,6 +52,8 @@ text-to-ust/
 ├── README.md
 ├── pyproject.toml
 ├── requirements.txt
+├── requirements-analysis.txt
+├── requirements-full.txt
 ├── requirements-dev.txt
 ├── build_exe.py
 ├── run.py
@@ -68,6 +70,10 @@ text-to-ust/
 │       ├── constants.py
 │       ├── logger.py
 │       ├── analyzer/
+│       ├── analysis/
+│       ├── composition/
+│       ├── score/
+│       ├── language/
 │       ├── converter/
 │       ├── data/
 │       ├── generator/
@@ -99,13 +105,36 @@ The phrase mode plans one continuous melody across each complete lyric line. Wor
 
 ## Install for development
 
-Hiro uses a `src/` package layout. Install the project in editable mode:
+Hiro uses a src/ package layout. Install the core generator and musical-planning dependencies in editable mode:
 
 ```bash
 python -m pip install -e .
 ```
 
-The GUI uses PySide6. The Japanese reading bridge uses the vendored Kuroshiro/Kuromoji files and Node.js. PyInstaller is listed in `requirements-dev.txt`.
+The core installation includes music21 (music theory), OR-Tools (constraint-based rhythmic planning), ruamel.yaml (USTX YAML 1.2 serialization), and Mido (MIDI interchange).
+
+Optional analysis adapters can be installed separately:
+
+```bash
+# OpenJTalk pronunciation/accent analysis and librosa rendered-audio analysis
+python -m pip install -e ".[analysis]"
+```
+
+Or install both optional adapters from requirements files:
+
+```bash
+python -m pip install -r requirements-full.txt
+```
+
+OpenJTalk builds native components. On systems without a compatible wheel, installing the optional Japanese extra may require a C/C++ compiler, CMake and Cython. The existing Kuroshiro/Kuromoji plus Node.js path remains Hiro's default Japanese reading backend.
+
+For development and packaging:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+PyInstaller is listed in requirements-dev.txt.
 
 ## Japanese readings and phonemes
 
@@ -123,7 +152,39 @@ Examples of mora conversion:
 
 The mora trie uses longest-match parsing, so combinations such as `きゃ` are handled as a single unit rather than split into `き` and `ゃ`. Katakana yōon such as `キャ` is converted before its small kana are handled individually. A long-vowel mark (`ー`) repeats the vowel from the preceding phoneme.
 
-The parser keeps the original lyric lines and groups whitespace-separated units under each line. The generator uses a shorter pause between units and a longer pause between lines. Punctuation is retained in the parsed data, but punctuation-specific rests and expression are not yet implemented.
+The parser keeps the original lyric lines and groups whitespace-separated units under each line. The generator uses a shorter pause between units and a longer pause between lines. The first meter-aware rhythm pass quantizes note durations to a configurable tick grid and can softly align content-word starts with beat/eighth-note pulses. Punctuation is retained in the parsed data, but punctuation-specific breathing and expression are still future work.
+
+## Composition engine
+
+Hiro now creates a canonical, format-independent score with explicit MIDI pitches, tick positions, durations, sections, tempo and time signature. The generated score is available as `processor.last_score` to downstream analysis and interchange tools.
+
+The rhythmic allocator uses OR-Tools CP-SAT to fit desired phoneme durations to a quantized phrase duration while respecting fixed short notes and word pauses. The meter and grid are configurable through `GeneratorConfig`:
+
+```python
+from hiro_ust import GeneratorConfig, HiroUSTProcessor
+
+config = GeneratorConfig(
+    meter_numerator=4,
+    meter_denominator=4,
+    rhythm_grid=60,
+    meter_aware_rhythm=True,
+)
+processor = HiroUSTProcessor(config)
+ustx_text = processor.process_lyrics("[Verse 1]\\nこころのうた")
+score = processor.last_score
+```
+
+The harmony module can plan Roman-numeral progressions and expose chord tones at any tick. This is a composition API foundation: harmonic events are not yet connected to the default melody candidate scoring. See [the composition roadmap](docs/COMPOSITION_ENGINE_ROADMAP.md) for implemented milestones and remaining work.
+
+MIDI export is available from a generated canonical score:
+
+```python
+from hiro_ust.analysis import write_midi
+
+write_midi(processor.last_score, "song.mid")
+```
+
+The optional OpenJTalk adapter is exposed through `hiro_ust.language.OpenJTalkAnalyzer`. It does not silently replace the existing Kuroshiro/Kuromoji reading pipeline or pass OpenJTalk phones into the Presamp phonemizer. Optional librosa analysis is available through `hiro_ust.analysis.analyze_rendered_audio` for rendered WAV/audio files.
 
 ## Melody and preview
 
@@ -147,17 +208,18 @@ The random seed controls melody, timing, and quarter-tone choices. The same lyri
 
 Hiro creates a draft arrangement; it does not replace manual tuning for a particular voicebank. In the current generation path:
 
-- the form planner does not generate chord tracks, functional harmony, or key changes; it steers a monophonic melody using scale-tone cadence targets
+- the harmony planner can generate chord-context events, but those events are not yet integrated into melody pitch-candidate scoring or optional backing-track output
 - section families and transitions are inferred from common heading names; custom headings retain their own normalized identity rather than receiving a specialised arrangement profile
-- punctuation is retained during parsing; it affects non-final line cadence preference but does not yet drive rests or note expression
+- punctuation is retained during parsing and influences line cadence preference, but punctuation-specific breathing and expression are not yet implemented
 - the preview uses simple synthesized tones rather than a UTAU resampler
-- Japanese pitch-accent modeling and voicebank-specific phonetic rules are not part of the active phrase engine
+- the OpenJTalk pronunciation/accent adapter is optional and not yet integrated into the active Kuroshiro/Kuromoji-to-Presamp lyric pipeline
 - the legacy `voice`, `flat_mode`, `chord_mode`, and `accent` configuration fields are not consumed by the current processor
 - USTX preserves preutterance/overlap offsets and pitch tuning, but does not apply the legacy UTAU envelope string; envelope presets are written only to classic UST
 
 ## Documentation
 
 - [Architecture and developer guide](docs/ARCHITECTURE.md)
+- [Composition engine roadmap](docs/COMPOSITION_ENGINE_ROADMAP.md)
 - [PyCharm setup and executable build](docs/PYCHARM.md)
 
 ## License
