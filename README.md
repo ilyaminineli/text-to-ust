@@ -94,7 +94,7 @@ Hiro reads Japanese lyrics in Hiragana or Katakana, and supported Romaji input. 
 - probabilistic vowel-length extension
 - optional quarter-tone notes in UST and USTX
 
-The phrase mode plans one continuous melody across each complete lyric line. Word starts remain internal articulation cues: content words receive a restrained lift, while particles and auxiliaries sit lower. Words keep their shorter timing gaps, but those gaps no longer restart the contour or cadence. Motifs can recur between lines during the same generation, and each line resolves once at its ending. Turn phrase mode off to keep the same line-wide flow with simpler note-by-note movement. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
+The phrase mode plans one continuous melody across each complete lyric line. Word starts remain internal articulation cues: content words receive a restrained lift, while particles and auxiliaries sit lower. Words keep their shorter timing gaps, but those gaps no longer restart the contour or cadence. Motifs can recur between lines during the same generation, and one cadence decision is made at the line ending, with its strength guided by punctuation. Turn phrase mode off to keep the same line-wide flow with simpler note-by-note movement. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
 
 ## Install for development
 
