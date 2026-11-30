@@ -94,7 +94,7 @@ Hiro reads Japanese lyrics in Hiragana or Katakana, and supported Romaji input. 
 - probabilistic vowel-length extension
 - optional quarter-tone notes in UST and USTX
 
-The phrase mode plans a melody for each whitespace-separated lyric unit. Turn it off to use note-by-note movement instead. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
+The phrase mode plans one continuous melody across each complete lyric line. Word starts remain internal articulation cues: content words receive a restrained lift, while particles and auxiliaries sit lower. Words keep their shorter timing gaps, but those gaps no longer restart the contour or cadence. Motifs can recur between lines during the same generation, and each line resolves once at its ending. Turn phrase mode off to keep the same line-wide flow with simpler note-by-note movement. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
 
 ## Install for development
 
@@ -126,7 +126,7 @@ The parser keeps the original lyric lines and groups whitespace-separated units 
 
 ## Melody and preview
 
-The phrase engine chooses a contour and interval pattern, then maps pitches to the selected scale and vocal range. It can reuse interval patterns generated earlier in the same run.
+The phrase engine chooses one contour and interval pattern for an entire lyric line, then maps pitches to the selected scale and vocal range. Internal word boundaries carry POS-aware articulation cues without splitting the melody into separate word phrases. Line motifs can recur later in the same generation, and punctuation influences the strength of the line-ending cadence.
 
 The **Melody** preview displays note positions, durations, pitches, and lyrics on a piano roll. Select notes with Ctrl, select a range with Shift, or drag across the roll. Use **Play** to hear the full preview or **Play selection** to hear selected notes.
 
@@ -146,7 +146,7 @@ The random seed controls melody, timing, and quarter-tone choices. The same lyri
 
 Hiro creates a draft arrangement; it does not replace manual tuning for a particular voicebank. In the current generation path:
 
-- lyric units are split on whitespace, and phrase planning stops at each unit
+- lyric units are still analyzed individually, but phrase planning is line-level; it does not yet join melody contours across separate input lines
 - punctuation is retained during parsing but does not yet drive rests or note expression
 - the preview uses simple synthesized tones rather than a UTAU resampler
 - Japanese pitch-accent modeling and voicebank-specific phonetic rules are not part of the active phrase engine
