@@ -50,6 +50,14 @@ class GeneratorConfig:
     meter_denominator: int = 4
     rhythm_grid: int = 60
     meter_aware_rhythm: bool = True
+    melody_optimization_enabled: bool = True
+    max_preferred_leap: int = 7
+    comfortable_range_low: int | None = None
+    comfortable_range_high: int | None = None
+    harmony_progression: str = ""
+    harmony_mode: str = "auto"
+    harmony_bars_per_chord: int = 1
+    harmony_loop: bool = True
 
     def __post_init__(self) -> None:
         self.tempo = float(self.tempo)
@@ -67,6 +75,16 @@ class GeneratorConfig:
         self.meter_denominator = int(self.meter_denominator)
         self.rhythm_grid = int(self.rhythm_grid)
         self.meter_aware_rhythm = bool(self.meter_aware_rhythm)
+        self.melody_optimization_enabled = bool(self.melody_optimization_enabled)
+        self.max_preferred_leap = int(self.max_preferred_leap)
+        if self.comfortable_range_low is not None:
+            self.comfortable_range_low = int(self.comfortable_range_low)
+        if self.comfortable_range_high is not None:
+            self.comfortable_range_high = int(self.comfortable_range_high)
+        self.harmony_progression = str(self.harmony_progression).strip()
+        self.harmony_mode = str(self.harmony_mode).strip().lower()
+        self.harmony_bars_per_chord = int(self.harmony_bars_per_chord)
+        self.harmony_loop = bool(self.harmony_loop)
 
         if not HiroConfig.MIN_TEMPO <= self.tempo <= HiroConfig.MAX_TEMPO:
             raise ValueError("tempo is outside the supported range")
@@ -107,6 +125,28 @@ class GeneratorConfig:
         ).ticks_per_bar(480)
         if self.rhythm_grid < 1 or 480 % self.rhythm_grid:
             raise ValueError("rhythm_grid must be a positive divisor of 480")
+        if not 1 <= self.max_preferred_leap <= 24:
+            raise ValueError("max_preferred_leap must be between 1 and 24")
+        if (
+            self.comfortable_range_low is not None
+            and not self.range_low <= self.comfortable_range_low <= self.range_high
+        ):
+            raise ValueError("comfortable_range_low must be inside the configured range")
+        if (
+            self.comfortable_range_high is not None
+            and not self.range_low <= self.comfortable_range_high <= self.range_high
+        ):
+            raise ValueError("comfortable_range_high must be inside the configured range")
+        if (
+            self.comfortable_range_low is not None
+            and self.comfortable_range_high is not None
+            and self.comfortable_range_low > self.comfortable_range_high
+        ):
+            raise ValueError("comfortable vocal range lower bound exceeds upper bound")
+        if self.harmony_mode not in {"auto", "major", "minor"}:
+            raise ValueError("harmony_mode must be 'auto', 'major' or 'minor'")
+        if self.harmony_bars_per_chord < 1:
+            raise ValueError("harmony_bars_per_chord must be positive")
 
     @property
     def intone(self) -> str:
