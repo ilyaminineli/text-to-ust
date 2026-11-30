@@ -1,14 +1,14 @@
 # 響 Hiro UST
 
-**Procedural Japanese lyric → UTAU UST generator** with mora-aware phonemization, phrase-first procedural melody, motif memory, Japanese analysis, timing variation, dynamics, and pitch-bend expression.
+**Japanese lyric-to-UTAU project generator.** Hiro converts Japanese lyrics into UST/USTX files, with mora-aware phonemization, seeded melody generation, and a piano-roll preview.
 
-Hiro is designed as a **generative starting-point and tuning assistant**: instead of manually drawing every note and lyric assignment from scratch, it turns lyrics into a structured UST that can be opened in UTAU and refined further.
+Hiro is intended to give you a first arrangement to edit in UTAU or OpenUtau. It handles lyric conversion and creates note pitches and durations; the result will usually need voicebank-specific tuning.
 
-> Built by Ilya Minin (Eli) — artist, creative technologist, and generative-audio developer.
+> Built by Ilya Minin (Eli).
 
 ## Run Hiro
 
-### Run the PySide6 application
+### Desktop application
 
 From the repository root:
 
@@ -16,42 +16,30 @@ From the repository root:
 python run.py
 ```
 
-The same GUI is available through:
+You can also start the GUI with:
 
 ```bash
 python -m hiro_ust
 ```
 
-For generation without opening the GUI:
+### Generate from the terminal
 
 ```bash
 python run.py --lyrics-file lyrics.txt --output song.ustx
 ```
 
-Detailed IDE instructions: [`docs/PYCHARM.md`](docs/PYCHARM.md)
+The CLI accepts either `--lyrics` or `--lyrics-file`, and writes USTX by default. Use `--format ust` to write a UST file.
 
-### Terminal
+### Build the Windows executable
 
-```bash
-python -m pip install -e .
-python -m hiro_ust
-```
-
-### Build the Windows EXE
-
-Install development/build dependencies:
+Install the packaging dependencies:
 
 ```bash
 python -m pip install -r requirements-dev.txt
-```
-
-Then:
-
-```bash
 python build_exe.py
 ```
 
-The resulting executable is:
+The executable is written to:
 
 ```text
 dist/Hiro_UST_Generator.exe
@@ -66,144 +54,99 @@ text-to-ust/
 ├── requirements.txt
 ├── requirements-dev.txt
 ├── build_exe.py
+├── run.py
 ├── hibiki.ico
-│
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   └── PYCHARM.md
-│
-├── tests/
-│
-└── src/
-    └── hiro_ust/
-        ├── __init__.py
-        ├── __main__.py        ← canonical application entry point
-        ├── cli.py             ← launcher
-        ├── core.py            ← public programmatic API
-        ├── config.py
-        ├── constants.py
-        ├── logger.py
-        ├── analyzer/           ← Japanese morphology / kanji / readings
-        ├── converter/
-        ├── data/
-        ├── generator/
-        ├── melody/
-        ├── ui/                  ← PySide6 application shell
-        ├── voice/
-        └── core.py             ← UI-independent generation pipeline
+├── src/
+│   └── hiro_ust/
+│       ├── __main__.py
+│       ├── cli.py
+│       ├── core.py
+│       ├── config.py
+│       ├── constants.py
+│       ├── logger.py
+│       ├── analyzer/
+│       ├── converter/
+│       ├── data/
+│       ├── generator/
+│       ├── melody/
+│       ├── ui/
+│       └── voice/
+├── tools/
+└── vendor/
 ```
 
-The GUI is intentionally kept separate from the generator. The application shell is PySide6; lyric parsing, phonemization, melody planning, and serialization remain available as independent Python APIs.
+The PySide6 interface is in `ui/`. Lyric parsing, phonemization, melody generation, and UST serialization are implemented in separate modules and can be used without the GUI.
 
-## What Hiro does
+## What it generates
 
-Hiro takes Japanese lyrics written in Hiragana/Katakana or supported Romaji forms and generates a UST with:
+Hiro reads Japanese lyrics in Hiragana or Katakana, and supported Romaji input. It writes UST or USTX notes using:
 
-- mora-aware lyric parsing
-- yōon such as `きゃ`, `しゅ`, `ちょ`
-- small-tsu gemination `っ`
-- moraic nasal `ん`
-- phrase and section boundaries
-- procedural pitch selection
-- scale-aware melody generation
-- voice-range constraints
-- motif reuse and variation
-- deterministic seeded generation
-- timing variation
-- intensity/dynamics heuristics
-- Japanese pitch-accent-aware behavior
-- optional microtonal pitch-bend expression
-- UST serialization
+- mora parsing, including yōon (`きゃ`, `しゅ`, `ちょ`), small tsu (`っ`), and moraic `ん`
+- Japanese readings from the bundled Kuroshiro/Kuromoji analyzer when its Node.js bridge is available
+- scale-constrained pitches within the configured MIDI range
+- phrase contours and short interval motifs
+- seeded choices, so the same input and settings can be reproduced
+- note-length variation and USTX pitch/expression data
 
-The project is intentionally **procedural rather than fully AI-generated**. The same seed can reproduce a generation, making musical experiments and algorithm changes easier to compare.
+The current processor plans a phrase for each whitespace-separated lyric unit. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
 
-## Installation
+## Install for development
 
-Hiro uses a `src/` package layout. Install it in editable mode during development:
+Hiro uses a `src/` package layout. Install the project in editable mode:
 
 ```bash
 python -m pip install -e .
 ```
 
-Runtime dependencies are kept in `requirements.txt` / `pyproject.toml`. The GUI uses PySide6. The kanji-reading backend uses the vendored Kuroshiro/Kuromoji assets through Node.js. Development and packaging tools such as PyInstaller are kept in `requirements-dev.txt`.
+The GUI uses PySide6. The Japanese reading bridge uses the vendored Kuroshiro/Kuromoji files and Node.js. PyInstaller is listed in `requirements-dev.txt`.
 
-## Input, word structure, and kanji
+## Japanese readings and phonemes
 
-Japanese lyrics are fundamentally **mora-oriented**, but Hiro now keeps linguistic structure above the mora layer. A lyric unit can contain multiple Japanese morphemes, each with its surface form, reading, lemma, part of speech, and UTAU phonemes.
+The analyzer converts kanji-containing lyric units to Hiragana readings before phonemization. The editor's **Analyze Lyrics** command parses the current text; **Show Structure** displays each unit's surface form, reading, part of speech, and phonemes.
 
-For example, a unit containing kanji can be represented as:
-
-```text
-心 → こころ → noun → ko ko ro
-数える → かぞえる → verb → ka zo e ru
-```
-
-The repository's vendored Kuroshiro/Kuromoji analyzer provides the Japanese morphological analysis used by the application. The editor can preview analyzed surface forms, normalized readings, POS tags, kanji flags, and generated phonemes before melody generation. The analyzer works on complete lyric lines and the result is then mapped back to the lyricist's whitespace groups. The desktop bridge uses the repository's `vendor/kuromoji/dict` directly.
-
-Examples:
+Examples of mora conversion:
 
 ```text
 きゃ → kya
 しょ → sho
 にゃ → nya
-っ → っ
-ん → n
+っ  → っ
+ん  → n
 ```
 
-A mora trie performs longest-match parsing so that `きゃ` is recognized as one yōon unit instead of being incorrectly split into `き` and `ゃ`.
+The mora trie uses longest-match parsing, so combinations such as `きゃ` are handled as a single unit rather than split into `き` and `ゃ`.
 
-Punctuation such as `、`, `。`, `！`, `？`, and `…` is preserved because it can carry musical phrase information.
+The parser keeps punctuation in the lyric data. The current generation path uses whitespace-separated units to create notes; punctuation-specific rests and expression are not yet implemented.
 
-## Melody generation
+## Melody and preview
 
-Hiro combines several procedural ideas instead of choosing every pitch randomly.
+The phrase engine chooses a contour and interval pattern, then maps pitches to the selected scale and vocal range. It can reuse interval patterns generated earlier in the same run.
 
-### Editor and analysis
+The **Melody** preview displays note positions, durations, pitches, and lyrics on a piano roll. Select notes with Ctrl, select a range with Shift, or drag across the roll. Use **Play** to hear the full preview or **Selection** to hear selected notes.
 
-Section markers such as `[Verse 1]`, `[Chorus]`, and `[Bridge]` are syntax-highlighted automatically. The analysis panel separates linguistic structure from generated notes, while less frequently used actions are grouped under Project, Generation, Analyze, and Debug menus.
+Preview playback is a simple synthesized reference tone written to a temporary WAV file. It is for checking note order and pitch, not for judging the final voicebank sound. Qt Multimedia is used when available; Windows can use its built-in sound playback, and macOS/Linux use `afplay` or `aplay` when present.
 
-### Phrase-first melody
+## Scales and reproducibility
 
-The new melody layer plans phrases before rendering individual notes. It chooses a contour, register, interval motif, and cadence, then maps that musical plan onto the available scale and vocal range. This makes motif reuse and phrase-level variation possible without hard-coding individual note sequences.
-
-### Melody preview
-
-After generation, the PySide6 editor exposes a lightweight piano-roll preview in the **Melody** tab. Notes are rendered with their UST/USTX tick positions, MIDI pitches, durations, and lyrics, with phrase-scale grid lines for quick visual inspection.
-
-The preview also includes a tiny synthesized audition path. It renders the current melody into a temporary WAV and plays it through Qt Multimedia when available, with a Windows fallback. This is intentionally a diagnostic sound rather than a replacement for the UTAU render.
-
-Notes can be selected individually with Ctrl, as ranges with Shift, or by dragging a marquee over the piano roll. Playback can target either the full melody or the current selection, and a Stop control cancels the preview. The selection is also surfaced as note indices plus a `(start_tick, end_tick)` range, so the same UI model can later become the input to **range-based regeneration**: regenerate only the selected phrase/region while preserving the rest of the arrangement.
-
-### Scales
-
-The melody can be constrained to configured scales, including common diatonic, pentatonic, blues, whole-tone, octatonic, chromatic, and experimental palettes available in the project.
-
-### Motif memory
-
-Hiro can remember short melodic ideas and reuse them later. Motifs are represented as interval patterns, allowing the same shape to recur transposed to another pitch level.
-
-### Deterministic generation
-
-The seed controls procedural choices, making it possible to reproduce a result for debugging and algorithm comparison.
-
-## Expression
-
-Expression can include pitch bends, microtonal offsets, intensity, envelopes, pre-utterance, voice overlap, and timing variation.
-
-UST stores integer MIDI note numbers, so fractional pitches such as `60.5` must be represented with pitch-bend information instead of simply being rounded away.
-
-Vibrato is intended to become context-dependent rather than being applied indiscriminately to every note.
+The scale menu includes the scale presets defined in `melody/scales.py`. The seed controls the procedural melody and timing choices. Keep the same lyrics, settings, and seed to reproduce a result.
 
 ## Current limitations
 
-Hiro is a **procedural generator and starting point**, not a replacement for a professional human UTAU tuner.
+Hiro creates a draft arrangement; it does not replace manual tuning for a particular voicebank. In the current generation path:
 
-Current development areas include deeper Japanese pitch-accent modeling, Kuromoji-backed Japanese analysis, stronger voicebank-specific phonetic handling, richer rhythm generation, intelligent vibrato/portamento, and additional musical policies built on the phrase-first melody layer.
+- lyric units are split on whitespace, and each unit is planned separately
+- the GUI exposes settings that are not all consumed by the current processor
+- punctuation is retained during parsing but does not yet drive rests or note expression
+- the preview uses simple synthesized tones rather than a UTAU resampler
+- Japanese pitch-accent modeling and voicebank-specific phonetic rules need further work
 
 ## Documentation
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture and developer guide
-- [`docs/PYCHARM.md`](docs/PYCHARM.md) — PyCharm setup, execution, and EXE building
+- [Architecture and developer guide](docs/ARCHITECTURE.md)
+- [PyCharm setup and executable build](docs/PYCHARM.md)
 
 ## License
 
