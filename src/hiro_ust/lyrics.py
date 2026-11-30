@@ -72,6 +72,28 @@ class LyricWord:
             or f"{self.text}={self.reading or '?'}"
         )
 
+    @property
+    def melodic_role(self) -> str:
+        """Classify a word boundary without treating Japanese as stress-timed."""
+        positions = [
+            (m.token.pos or "").strip().lower()
+            for m in self.morphemes
+            if not m.is_punctuation
+        ]
+        if any(
+            pos.startswith(("助詞", "助動詞"))
+            or pos in {"particle", "auxiliary", "auxiliary verb"}
+            for pos in positions
+        ):
+            return "function"
+        if any(
+            pos.startswith(("名詞", "動詞", "形容詞", "副詞"))
+            or pos in {"noun", "verb", "adjective", "adverb"}
+            for pos in positions
+        ):
+            return "content"
+        return "neutral"
+
 
 @dataclass
 class LyricLine:
