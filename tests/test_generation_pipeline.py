@@ -99,6 +99,45 @@ def test_melodic_movement_preset_changes_leap_probability():
     assert tight.melody.policy.leap_probability < wild.melody.policy.leap_probability
 
 
+def test_lyric_parser_preserves_original_line_and_word_grouping():
+    class FixtureAnalyzer:
+        backend = "fixture"
+
+        def analyze_detailed_many(self, texts):
+            return [
+                JapaneseAnalysis(
+                    text=text,
+                    reading=text,
+                    spaced=text,
+                    furigana=text,
+                    tokens=(
+                        AnalyzerToken(
+                            surface=text,
+                            reading=text,
+                            lemma=text,
+                            normalized=text,
+                            pos="名詞",
+                            pos_detail="一般",
+                            start=0,
+                            end=len(text),
+                            kanji=False,
+                            kana=True,
+                            punctuation=False,
+                        ),
+                    ),
+                )
+                for text in texts
+            ]
+
+    document = LyricParser(analyzer=FixtureAnalyzer()).parse(
+        "あ い\nう", Phonemizer()
+    )
+
+    assert len(document.sections[0].lines) == 2
+    assert [len(line.words) for line in document.sections[0].lines] == [2, 1]
+    assert [line.text for line in document.sections[0].lines] == ["あ い", "う"]
+
+
 def test_lyric_parser_preserves_analyzer_morphemes_and_pos():
     class FixtureAnalyzer:
         backend = "fixture"
@@ -181,6 +220,29 @@ def test_melodic_movement_preset_changes_stepwise_output():
         )
 
     assert render(tight) != render(wild)
+
+
+def test_word_pause_is_shorter_than_line_pause():
+    class LineGroupedParser:
+        def parse(self, _lyrics, _phonemizer):
+            return FakeDocument(
+                sections=[
+                    FakeSection(
+                        lines=[
+                            FakeLine(words=[FakeWord(["a"]), FakeWord(["a"])]),
+                            FakeLine(words=[FakeWord(["a"])]),
+                        ]
+                    )
+                ]
+            )
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(base_length=240, length_var=0.0, stretch_prob=0.0)
+    )
+    processor.lyric_parser = LineGroupedParser()
+    notes = get_ustx_notes(processor.process_lyrics("fixture"))
+
+    assert [note["position"] for note in notes] == [0, 360, 600]
 
 
 def test_vowel_extension_probability_changes_vowel_note_length():
