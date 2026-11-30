@@ -7,6 +7,9 @@ from .core import HiroUSTProcessor
 from .config import GeneratorConfig, HiroConfig
 from .melody.phrase_engine import MelodyPolicy, PhraseMelodyEngine, PhrasePlan
 from .melody import MelodyBrain, SCALES
+from .composition import HarmonyPlanner, MelodyConstraintOptimizer, RhythmPlanner
+from .score import Score, TimeSignature
+from .voice.profile import VocalProfile
 
 __all__ = [
     "__version__",
@@ -19,4 +22,10 @@ __all__ = [
     "PhrasePlan",
     "MelodyBrain",
     "SCALES",
+    "HarmonyPlanner",
+    "MelodyConstraintOptimizer",
+    "RhythmPlanner",
+    "Score",
+    "TimeSignature",
+    "VocalProfile",
 ]
