@@ -21,7 +21,11 @@ This roadmap separates completed infrastructure from musical systems that still 
 - A deterministic non-solver fallback is available.
 - The core processor uses this mode by default; meter_aware_rhythm=False retains the original free-duration path.
 
-Still needed: explicit mora-weight and vowel-length models, phrase-level rhythmic templates, punctuation-aware breathing, rests inside phrases, ties, syncopation profiles and full-bar/section rhythm planning. The present planner fits desired note lengths to a grid; it is not yet a complete prosody engine.
+- JapaneseProsodyPlanner distinguishes vowel nuclei, consonant-vowel morae, nasals and gemination, with conservative duration weights.
+- Sentence punctuation (period, question, exclamation, ellipsis and comma) shapes the line-to-line breathing pause.
+- Content/function word roles influence the duration target before rhythmic quantization.
+
+Still needed: long-vowel and mora-group inference from the exact lyric reading, lexical pitch-accent integration, phrase-level rhythmic templates, rests inside phrases, ties, syncopation profiles and full-bar/section rhythm planning. The current system is a mora-aware first pass, not a complete Japanese prosody model.
 
 ### M3 — Harmonic planning: initial integration implemented
 
@@ -43,11 +47,23 @@ Still needed: choose progressions automatically from section roles, support modu
 - A deterministic dynamic-programming fallback is provided when CP-SAT is unavailable or cannot find a solution.
 - The optimized phrase ending is carried into the next phrase to preserve transition continuity.
 
-Still needed: joint optimization of the entire song rather than one phrase at a time, explicit post-leap recovery/voice-leading rules, phrase-to-phrase motif constraints inside the optimizer, melodic-skeleton planning, singer-specific phonetic sustain limits and section-aware intensity shaping.
+- The default generation path performs a final whole-song optimization over the canonical score after phrase and rhythm realization.
+- Phrase/section boundaries relax the transition objective so rests and form breaks are not treated as ordinary note-to-note motion.
+- Every section can contribute its own final pitch-class cadence constraint; gemination notes remain fixed.
+- Refined pitches are synchronized back into both USTX and classic UST before export.
 
-### M5 — Motif and thematic development: next
+Still needed: more explicit post-leap recovery rules, phrase-to-phrase motif constraints inside the optimizer, melodic-skeleton planning, singer-specific phonetic sustain limits and joint harmony/key modulation planning.
 
-Extend interval-only motif memory into reusable pitch/rhythm objects. Support exact return, transposition, rhythmic augmentation/diminution, contour-preserving variation, phrase expansion and final-chorus development. Repeated lyrics should be able to reuse an identifiable musical phrase while allowing controlled variation.
+### M5 — Motif and thematic development: first integrated pass implemented
+
+- PhraseMotifMemory stores a stable motif keyed by the repeated phoneme sequence.
+- Each motif retains its interval contour and relative note-duration proportions.
+- Repeated lyric phrases recall the stored pitch/rhythm shape rather than relying only on a fresh random contour.
+- Final-chorus returns receive a configurable semitone lift, are constrained back into the selected scale and receive a small rhythmic augmentation.
+- Gemination notes remain short during motif rhythm fitting.
+- Motif applications are inspectable through HiroUSTProcessor.last_motif_events and can be disabled with use_motifs=False.
+
+Still needed: contour-preserving variants, transposition based on harmonic function, rhythmic diminution/syncopation, phrase expansion/contraction, motifs spanning multiple lyric lines and more explicit theme relationships between verse/chorus families.
 
 ### M6 — Vocal expression and rendered-audio validation: initial dynamics pass implemented
 
