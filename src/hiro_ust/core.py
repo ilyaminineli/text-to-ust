@@ -48,8 +48,9 @@ class HiroUSTProcessor:
             ),
         )
 
+        prepared_sections = []
         for section in doc.sections:
-            # Prepare the complete section before planning any of its lines.
+            # Prepare all lyric lines so the form planner sees the whole document.
             prepared_lines = []
             for line in section.lines:
                 phrase_words: list[tuple[object, list[str]]] = []
@@ -73,15 +74,34 @@ class HiroUSTProcessor:
                         (line, phrase_words, line_phonemes, word_boundaries, word_roles)
                     )
 
-            if not prepared_lines:
-                continue
+            if prepared_lines:
+                prepared_sections.append((section, prepared_lines))
 
+        form_plan = self.melody.plan_form(
+            [
+                (
+                    getattr(section, "name", "Main"),
+                    [len(item[2]) for item in prepared_lines],
+                )
+                for section, prepared_lines in prepared_sections
+            ],
+            register=base_register,
+            low=self.config.range_low,
+            high=self.config.range_high,
+            root=self.config.effective_root_key,
+            scale=scale,
+        )
+
+        for (section, prepared_lines), form_context in zip(
+            prepared_sections, form_plan.sections
+        ):
             section_plan = self.melody.plan_section(
                 getattr(section, "name", "Main"),
                 [len(item[2]) for item in prepared_lines],
                 base_register,
                 self.config.range_low,
                 self.config.range_high,
+                form_context=form_context,
             )
             if has_document_notes:
                 writer.add_rest(self.config.base_length * 2)
@@ -130,6 +150,7 @@ class HiroUSTProcessor:
                         word_roles=word_roles,
                         section_final=is_section_final,
                         section_cadence_strength=section_plan.cadence_strength,
+                        section_cadence_pitch_class=section_plan.cadence_pitch_class,
                     )
 
                 if self.config.quartertone_mode:
