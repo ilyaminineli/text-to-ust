@@ -19,11 +19,13 @@ from hiro_ust.ui.melody_preview import notes_from_output
 @dataclass
 class FakeWord:
     phonemes: list[str]
+    melodic_role: str = "neutral"
 
 
 @dataclass
 class FakeLine:
     words: list[FakeWord]
+    punctuation: str = ""
 
 
 @dataclass
@@ -252,6 +254,108 @@ def test_melodic_movement_preset_changes_stepwise_output():
         )
 
     assert render(tight) != render(wild)
+
+
+def test_phrase_planner_runs_once_per_line_and_keeps_word_boundaries():
+    class SpyEngine(PhraseMelodyEngine):
+        def __init__(self):
+            super().__init__(seed=31)
+            self.planned = []
+
+        def plan_phrase(self, length, register, contour_bias=0.0, **kwargs):
+            self.planned.append(
+                {
+                    "length": length,
+                    "word_boundaries": tuple(kwargs.get("word_boundaries", ())),
+                    "word_roles": tuple(kwargs.get("word_roles", ())),
+                    "cadence_strength": kwargs.get("cadence_strength"),
+                }
+            )
+            return super().plan_phrase(length, register, contour_bias, **kwargs)
+
+    processor = HiroUSTProcessor(GeneratorConfig())
+    processor.lyric_parser = type(
+        "LineParser",
+        (),
+        {
+            "parse": lambda self, lyrics, phonemizer: FakeDocument(
+                sections=[
+                    FakeSection(
+                        lines=[
+                            FakeLine(
+                                words=[
+                                    FakeWord(["a", "ka"], "content"),
+                                    FakeWord(["i"], "function"),
+                                ],
+                                punctuation="。",
+                            ),
+                            FakeLine(words=[FakeWord(["shi"], "content")]),
+                        ]
+                    )
+                ]
+            ),
+        },
+    )()
+    engine = SpyEngine()
+    processor._create_melody_engine = lambda: engine
+
+    processor.process_lyrics("fixture")
+
+    assert len(engine.planned) == 2
+    assert engine.planned[0]["length"] == 3
+    assert engine.planned[0]["word_boundaries"] == (2,)
+    assert engine.planned[0]["word_roles"] == ("function",)
+    assert engine.planned[0]["cadence_strength"] == 1.0
+    assert engine.planned[1]["length"] == 1
+    assert engine.planned[1]["word_boundaries"] == ()
+
+
+def test_phrase_plan_retains_internal_word_articulation_metadata():
+    engine = PhraseMelodyEngine(seed=17)
+    plan = engine.plan_phrase(
+        9,
+        60,
+        word_boundaries=(3, 6),
+        word_roles=("content", "function"),
+        cadence_strength=0.88,
+    )
+
+    assert plan.length == 9
+    assert plan.word_boundaries == (3, 6)
+    assert plan.word_roles == ("content", "function")
+    assert plan.cadence_strength == 0.88
+    assert len(plan.intervals) == 8
+
+
+def test_phrase_motifs_recur_between_complete_lines():
+    from hiro_ust.melody.phrase_engine import MelodyPolicy
+
+    engine = PhraseMelodyEngine(
+        seed=92,
+        policy=MelodyPolicy(motif_probability=1.0),
+        use_motifs=True,
+    )
+    first = engine.plan_phrase(12, 60, word_boundaries=(4, 8))
+    second = engine.plan_phrase(12, 62, word_boundaries=(3, 9))
+
+    assert first.intervals == second.intervals
+    assert len(engine.motifs) == 1
+
+
+def test_one_note_line_can_be_planned_without_fake_extra_notes():
+    engine = PhraseMelodyEngine(seed=8)
+    plan = engine.plan_phrase(1, 60, cadence_strength=1.0)
+    notes = engine.render_phrase(
+        plan,
+        root=60,
+        scale=SCALES["Major Pentatonic"],
+        low=48,
+        high=76,
+    )
+
+    assert plan.length == 1
+    assert plan.intervals == ()
+    assert len(notes) == 1
 
 
 def test_word_pause_is_shorter_than_line_pause():
