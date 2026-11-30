@@ -104,6 +104,23 @@ A `SectionPlan` stores the section name/family, line-by-line register targets, l
 
 A `PhrasePlan` stores one lyric line's contour, length, register, interval sequence, word-boundary metadata, and section-ending state. The processor calls `plan_form` once for the complete document, `plan_section` once for each non-empty section, and `plan_phrase` once for each non-empty `LyricLine`. It passes cumulative word-start indices and POS roles into the phrase plan. The writer still inserts the shorter word gap between serialized word groups, but the pitch sequence is planned as one continuous phrase before those gaps are written. Section-end cadence targets depend on what follows: intermediate sections can close on an open scale tone, while the final section resolves to the tonic. Section and motif memory span one generation call, but not separate generation calls.
 
+## Canonical score, meter and composition services
+
+The active generation path now builds a format-independent Score while writing UST or USTX. It stores note positions, durations, MIDI pitches, lyric/phoneme text, section membership and meter. TickTimeline converts ticks to bar/beat locations. The score is retained as HiroUSTProcessor.last_score for downstream analysis and MIDI export.
+
+GeneratorConfig supports a time-signature numerator/denominator, rhythmic grid and a meter_aware_rhythm switch. Meter-aware rhythm is active by default. It uses OR-Tools CP-SAT to fit desired note lengths to a quantized phrase total, preserves word pauses in the timeline, and softly encourages content-word starts to land on beat or eighth-note pulses. The original duration path remains available by setting meter_aware_rhythm=False.
+
+composition/harmony.py provides a music21-backed Roman-numeral progression planner. It produces timed chord events and chord pitch classes. This is currently a planning API and key-signature helper; the default phrase melody renderer does not yet use harmonic events to score individual pitch candidates. Harmonic integration is a later milestone, not a claim that the generated default melody is already harmonized.
+
+## Language, audio and interchange adapters
+
+- language.OpenJTalkAnalyzer exposes OpenJTalk pronunciation, phonemes and available accent/mora fields. The existing Kuroshiro/Kuromoji reading pipeline remains active by default. OpenJTalk phones are not silently passed into the OpenUtau Presamp phonemizer because their phoneme inventories are not guaranteed to match.
+- analysis.write_midi() exports the canonical score as a standard MIDI reference file using Mido. USTX remains the detailed voice-project format; simple MIDI export rounds fractional semitone pitches.
+- analysis.analyze_rendered_audio() uses librosa to measure a rendered file's duration, RMS, zero-crossing rate, median voiced F0 and voiced-frame ratio. It is an analysis tool, not a synthesizer.
+- generator/ustx_writer.py serializes USTX through ruamel.yaml as YAML 1.2 and writes key and time-signature metadata from the score configuration.
+
+The dependency responsibilities and implementation boundaries are tracked in COMPOSITION_ENGINE_ROADMAP.md.
+
 ## UST and USTX output
 
 The writers serialize note events into the target format. UST fields include:
