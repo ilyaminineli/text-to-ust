@@ -25,6 +25,7 @@ class MelodyPolicy:
     leap_probability: float = 0.16
     max_step_interval: int = 4
     max_large_interval: int = 5
+    temperature: float = 0.48
     motif_probability: float = 0.45
     cadence_strength: float = 0.9
     contour_strength: float = 0.7
@@ -187,12 +188,24 @@ class PhraseMelodyEngine:
             allowed = [note for note in pool if abs(note - current) <= max_interval]
             if not allowed:
                 allowed = [current]
-            candidates = sorted(
-                allowed,
-                key=lambda n: abs(n - target) + 0.55 * abs(n - desired),
+            scored = sorted(
+                (
+                    abs(note - target) + 0.55 * abs(note - desired),
+                    note,
+                )
+                for note in allowed
             )
-            window = candidates[: min(7, len(candidates))]
-            current = self.rng.choice(window)
+            window = scored[: min(7, len(scored))]
+            temperature = max(0.05, float(self.policy.temperature))
+            weights = [
+                math.exp((window[0][0] - score) / temperature)
+                for score, _ in window
+            ]
+            current = self.rng.choices(
+                [note for _, note in window],
+                weights=weights,
+                k=1,
+            )[0]
             result.append(current)
 
         # Cadence: favor the tonic without breaking the selected leap limit.
