@@ -163,25 +163,48 @@ class LyricParser:
                     f"{reading!r} (source: {unit!r})"
                 )
 
-            phonemes = phonemizer.text_to_phonemes(reading)
-
-            synthetic = AnalyzerToken(
-                surface=unit,
-                reading=reading,
-                lemma=unit,
-                normalized=unit,
-                pos="",
-                pos_detail="kuroshiro-reading",
-                start=0,
-                end=len(unit),
-                kanji=contains_kanji(unit),
-                kana=not contains_kanji(unit),
-                punctuation=False,
-            )
+            token_readings = [
+                token.reading_hiragana or token.surface for token in analysis.tokens
+            ]
+            if (
+                analysis.tokens
+                and all(token_readings)
+                and all(not contains_kanji(value) for value in token_readings)
+                and "".join(token_readings) == reading
+            ):
+                morphemes = [
+                    LyricMorpheme(
+                        token=token,
+                        phonemes=phonemizer.text_to_phonemes(token_reading),
+                    )
+                    for token, token_reading in zip(analysis.tokens, token_readings)
+                ]
+            else:
+                # Some fallback analyzers return a whole-word reading but cannot
+                # provide reliable morpheme boundaries or per-token readings.
+                synthetic = AnalyzerToken(
+                    surface=unit,
+                    reading=reading,
+                    lemma=unit,
+                    normalized=unit,
+                    pos="",
+                    pos_detail="fallback-whole-unit-reading",
+                    start=0,
+                    end=len(unit),
+                    kanji=contains_kanji(unit),
+                    kana=not contains_kanji(unit),
+                    punctuation=False,
+                )
+                morphemes = [
+                    LyricMorpheme(
+                        token=synthetic,
+                        phonemes=phonemizer.text_to_phonemes(reading),
+                    )
+                ]
 
             word = LyricWord(
                 text=unit,
-                morphemes=[LyricMorpheme(token=synthetic, phonemes=phonemes)],
+                morphemes=morphemes,
                 reading_override=reading,
             )
 
