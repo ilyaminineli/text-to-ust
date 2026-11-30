@@ -294,8 +294,10 @@ class PhraseMelodyEngine:
         low: int,
         high: int,
         register: int,
+        word_boundaries: Sequence[int] = (),
+        word_roles: Sequence[str] = (),
     ) -> list[int]:
-        """Generate a note-by-note melody without phrase contours or motif reuse."""
+        """Generate one line note-by-note while honoring its word boundaries."""
         if length <= 0:
             return []
         pool = self._scale_notes(root, scale, low, high)
@@ -315,14 +317,20 @@ class PhraseMelodyEngine:
         if not any(category_weights):
             category_weights = (0.12, 0.72, 0.16)
 
-        for _ in range(1, length):
+        roles_at = {
+            int(boundary): role
+            for boundary, role in zip(word_boundaries, word_roles)
+            if 0 < int(boundary) < length
+        }
+
+        for note_index in range(1, length):
             current = pool[index]
             category = self.rng.choices(
                 ("repeat", "step", "leap"),
                 weights=category_weights,
                 k=1,
             )[0]
-            if category == "repeat":
+            if category == "repeat" and note_index not in roles_at:
                 result.append(current)
                 continue
 
@@ -344,10 +352,23 @@ class PhraseMelodyEngine:
                     for note in pool
                     if 0 < abs(note - current) <= normal_limit
                 ]
+            if note_index in roles_at:
+                role = roles_at[note_index]
+                boundary_target = current + (
+                    0.9 if role == "content" else -0.55 if role == "function" else 0
+                )
+            else:
+                boundary_target = float(current)
             if candidates:
-                temperature = max(0.05, float(self.policy.temperature))
+                temperature = max(0.5, float(self.policy.temperature))
                 weights = [
-                    math.exp(-abs(note - current) / temperature)
+                    math.exp(
+                        -(
+                            0.75 * abs(note - current)
+                            + 0.65 * abs(note - boundary_target)
+                        )
+                        / temperature
+                    )
                     for note in candidates
                 ]
                 chosen = self.rng.choices(candidates, weights=weights, k=1)[0]
