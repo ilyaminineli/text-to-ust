@@ -13,6 +13,7 @@ from .converter import HiroUSTGenerator, Phonemizer
 from .generator import USTWriter
 from .generator.ustx_writer import USTXWriter
 from .lyrics import LyricParser
+from .language.prosody import JapaneseProsodyPlanner
 from .melody import SCALES
 from .melody.intone_utils import get_intone_settings
 from .melody.phrase_engine import MelodyPolicy, PhraseMelodyEngine
@@ -32,6 +33,7 @@ class HiroUSTProcessor:
         self.melody = self._create_melody_engine()
         self.pitch_optimizer = MelodyConstraintOptimizer(seed=self.config.seed)
         self.motif_memory = PhraseMotifMemory()
+        self.prosody = JapaneseProsodyPlanner()
         self.last_motif_events = ()
         self.harmony_plan = None
         self.last_expression_plan: ExpressionPlan | None = None
@@ -202,7 +204,12 @@ class HiroUSTProcessor:
                 line, phrase_words, line_phonemes, word_boundaries, word_roles
             ) in enumerate(prepared_lines):
                 if line_index:
-                    writer.add_rest(self.config.base_length)
+                    previous_line = prepared_lines[line_index - 1][0]
+                    breath = self.prosody.line_breath(
+                        getattr(previous_line, "punctuation", ""),
+                        self.config.base_length,
+                    )
+                    writer.add_rest(breath.pause_ticks)
                 line_register = (
                     section_plan.line_registers[line_index]
                     if section_plan.line_registers else base_register
@@ -246,8 +253,19 @@ class HiroUSTProcessor:
                         entry_shift=section_plan.entry_shift,
                     )
 
+                phoneme_roles = [
+                    getattr(word, "melodic_role", "neutral")
+                    for word, word_phonemes in phrase_words
+                    for _ in word_phonemes
+                ]
                 raw_lengths = [
-                    self._note_length(phoneme, rng) for phoneme in line_phonemes
+                    self.prosody.adjust_duration(
+                        self._note_length(phoneme, rng),
+                        phoneme,
+                        word_role=phoneme_roles[index],
+                        grid_ticks=60,
+                    )
+                    for index, phoneme in enumerate(line_phonemes)
                 ]
                 fixed_durations = {
                     index: 60
@@ -255,7 +273,8 @@ class HiroUSTProcessor:
                     if phoneme == "っ"
                 }
                 pause_ticks = max(
-                    HiroConfig.MIN_NOTE_LEN, self.config.base_length // 2
+                    HiroConfig.MIN_NOTE_LEN,
+                    self.prosody.word_pause(self.config.base_length),
                 )
                 pause_before = {
                     boundary: pause_ticks for boundary in word_boundaries
