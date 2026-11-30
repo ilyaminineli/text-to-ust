@@ -45,3 +45,5 @@ build_opt/
 /wiki
 /Release Notes
 /node_modules
+repo_maintenance.sh
+reset_github_history.sh
