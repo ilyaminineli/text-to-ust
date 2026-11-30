@@ -44,9 +44,11 @@ Splits input into section headings, original lyric lines, and whitespace-separat
 
 ### `melody/`
 
-Contains the phrase melody engine, movement presets, and scale definitions. Phrase mode chooses a contour and interval pattern for each lyric unit. The alternative stepwise mode moves through nearby notes in the selected scale without planning a contour. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature. Motif reuse can be disabled; when enabled, interval patterns are kept for the current generation only.
+Contains the phrase melody engine, movement presets, and scale definitions. Phrase mode creates exactly one `PhrasePlan` per non-empty lyric line. It flattens that line into one phoneme sequence while retaining each internal word-start index and a POS-derived role (`content`, `function`, or `neutral`). Content-word starts receive a restrained melodic lift; particles and auxiliaries receive a lower target. Word boundaries therefore shape articulation without restarting contour, motif, or cadence.
 
-The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Phrase planning stops at each whitespace-separated lyric unit rather than continuing across an entire sung line or section.
+The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, but does not use a contour or motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature. When motif reuse is enabled, complete-line interval patterns are retained and may recur on later lines in the same generation.
+
+The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending, while each line resolves only once at its final note. The line-ending punctuation sets the cadence preference.
 
 ### `generator/`
 
@@ -94,7 +96,7 @@ Punctuation is retained in the parsed lyric data. The processor filters punctuat
 
 A `PhrasePlan` stores a contour, length, register, and interval sequence. The engine uses the configured scale and MIDI bounds to choose pitches for that plan. If a previous interval pattern has a compatible length, the engine may reuse it.
 
-The processor currently calls `plan_phrase` for each whitespace-separated lyric unit. It does not yet plan one continuous melody phrase across a whole line or section.
+The processor calls `plan_phrase` once for each non-empty `LyricLine`, not once per word. It passes cumulative word-start indices and POS roles into the plan. The writer still inserts the shorter word gap between serialized word groups, but the pitch sequence is planned as one continuous phrase before those gaps are written. A single cadence is applied at the end of the line; punctuation changes its strength. Motif memory spans lines within one generation, but not separate generation calls.
 
 ## UST and USTX output
 
@@ -125,6 +127,8 @@ The checked-in regression suite covers:
 - movement-preset probabilities and interval limits
 - phrase and stepwise pitch bounds
 - original line grouping and word-versus-line pause timing
+- one melody plan per line with internal POS-aware word boundaries
+- complete-line motif recurrence and single line-ending cadence
 - vowel-extension probability
 - repeated fixed-seed generation
 - quarter-tone serialization in UST and USTX
@@ -148,4 +152,4 @@ The current GUI exposes the settings used by the active processor: tempo, root, 
 
 The older `voice`, `flat_mode`, `chord_mode`, and `accent` fields remain in `GeneratorConfig` for compatibility but are not read by the active processor. Preutterance and overlap are passed to classic UST as note fields and to USTX as phoneme deltas. The UTAU envelope string is only used by classic UST.
 
-The next architectural improvement is line-level phrase planning. That requires the parser to preserve a complete sung line as one generation unit rather than splitting each whitespace group into its own phrase.
+The next architectural improvement is multi-line section planning, so contours and long-range harmonic/cadential shape can span several lyric lines while preserving the current line and word articulation cues.
