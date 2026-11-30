@@ -88,16 +88,23 @@ def test_stepwise_mode_returns_bounded_note_sequence():
     )
 
     assert len(notes) == 16
-    assert all(note in PhraseMelodyEngine._scale_notes(
-        60, SCALES["Major Pentatonic"], 48, 76
-    ) for note in notes)
+    assert all(
+        note in PhraseMelodyEngine._scale_notes(
+            60, SCALES["Major Pentatonic"], 48, 76
+        )
+        for note in notes
+    )
 
 
-def test_melodic_movement_preset_changes_leap_probability():
+def test_melodic_movement_preset_changes_leap_probability_and_limits():
     tight = HiroUSTProcessor(GeneratorConfig(intone_level="Tight (1)"))
     wild = HiroUSTProcessor(GeneratorConfig(intone_level="Wild (5)"))
 
     assert tight.melody.policy.leap_probability < wild.melody.policy.leap_probability
+    assert tight.melody.policy.max_step_interval == 2
+    assert tight.melody.policy.max_large_interval == 0
+    assert wild.melody.policy.max_step_interval == 8
+    assert wild.melody.policy.max_large_interval == 12
 
 
 def test_lyric_parser_preserves_original_line_and_word_grouping():
@@ -205,6 +212,13 @@ def test_lyric_parser_preserves_analyzer_morphemes_and_pos():
     assert word.kanji_count == 2
     assert [m.pos for m in word.morphemes] == ["名詞", "助詞", "名詞"]
     assert word.phonemes == ["ko", "ko", "ro", "no", "ha", "shi"]
+
+
+def test_tight_phrase_intervals_stay_within_the_configured_limit():
+    tight = HiroUSTProcessor(GeneratorConfig(intone_level="Tight (1)"))
+    plan = tight.melody.plan_phrase(32, 60)
+
+    assert all(abs(interval) <= 2 for interval in plan.intervals)
 
 
 def test_melodic_movement_preset_changes_stepwise_output():
