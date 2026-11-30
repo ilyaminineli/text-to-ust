@@ -10,7 +10,8 @@ from .generator import USTWriter
 from .generator.ustx_writer import USTXWriter
 from .lyrics import LyricParser
 from .melody import SCALES
-from .melody.phrase_engine import PhraseMelodyEngine
+from .melody.intone_utils import get_intone_settings
+from .melody.phrase_engine import MelodyPolicy, PhraseMelodyEngine
 
 
 class HiroUSTProcessor:
@@ -21,7 +22,7 @@ class HiroUSTProcessor:
         self.generator = HiroUSTGenerator()
         self.phonemizer = Phonemizer()
         self.lyric_parser = LyricParser()
-        self.melody = PhraseMelodyEngine(seed=self.config.seed)
+        self.melody = self._create_melody_engine()
 
     def process_lyrics(
         self, lyrics: str, project_name: str = "Hiro_Main", output_format: str = "ustx"
@@ -29,13 +30,14 @@ class HiroUSTProcessor:
         if output_format not in {"ust", "ustx"}:
             raise ValueError("output_format must be 'ust' or 'ustx'")
         doc = self.lyric_parser.parse(lyrics, self.phonemizer)
+        self.melody = self._create_melody_engine()
+        rng = random.Random(self.config.seed + 17)
+        pitch_rng = random.Random(self.config.seed + 31)
         writer = (
             USTWriter(project_name, self.config.tempo)
             if output_format == "ust"
             else USTXWriter(project_name, self.config.tempo)
         )
-        rng = random.Random(self.config.seed + 17)
-
         for section_index, section in enumerate(doc.sections):
             if section_index:
                 writer.add_rest(self.config.base_length * 2)
@@ -50,17 +52,34 @@ class HiroUSTProcessor:
                     phonemes = [p for p in word.phonemes if p not in "。、！？,，…"]
                     if not phonemes:
                         continue
-                    plan = self.melody.plan_phrase(
-                        max(2, len(phonemes)),
-                        int((self.config.range_low + self.config.range_high) / 2),
+                    scale = SCALES[self.config.scale]
+                    register = max(
+                        self.config.range_low,
+                        min(self.config.range_high, self.config.effective_root_key + int(scale[0])),
                     )
-                    pitches = self.melody.render_phrase(
-                        plan,
-                        root=self.config.effective_root_key,
-                        scale=SCALES[self.config.scale],
-                        low=self.config.range_low,
-                        high=self.config.range_high,
-                    )
+                    if self.config.lyrical_mode:
+                        plan = self.melody.plan_phrase(max(2, len(phonemes)), register)
+                        pitches = self.melody.render_phrase(
+                            plan,
+                            root=self.config.effective_root_key,
+                            scale=scale,
+                            low=self.config.range_low,
+                            high=self.config.range_high,
+                        )
+                    else:
+                        pitches = self.melody.render_stepwise(
+                            len(phonemes),
+                            root=self.config.effective_root_key,
+                            scale=scale,
+                            low=self.config.range_low,
+                            high=self.config.range_high,
+                            register=register,
+                        )
+                    if self.config.quartertone_mode:
+                        pitches = [
+                            self._add_quartertone(pitch, pitch_rng)
+                            for pitch in pitches
+                        ]
                     for phoneme, pitch in zip(phonemes, pitches):
                         length = self._note_length(phoneme, rng)
                         if phoneme == "っ":
@@ -79,11 +98,39 @@ class HiroUSTProcessor:
                             )
         return writer.finalize()
 
+    def _create_melody_engine(self) -> PhraseMelodyEngine:
+        settings = get_intone_settings(self.config.intone_level)
+        repeat_probability = float(settings.get("repeat", 0.12))
+        leap_probability = float(settings.get("large_leap_prob", 0.0))
+        step_probability = max(0.0, 1.0 - repeat_probability - leap_probability)
+        policy = MelodyPolicy(
+            step_probability=step_probability,
+            repeat_probability=repeat_probability,
+            leap_probability=leap_probability,
+        )
+        return PhraseMelodyEngine(
+            seed=self.config.seed,
+            policy=policy,
+            use_motifs=self.config.use_motifs,
+        )
+
+    def _add_quartertone(self, pitch: int | float, rng: random.Random) -> float:
+        if rng.random() >= 0.5:
+            return float(pitch)
+        offset = rng.choice((-0.5, 0.5))
+        shifted = float(pitch) + offset
+        if self.config.range_low <= shifted <= self.config.range_high:
+            return shifted
+        return float(pitch)
+
     def _note_length(self, phoneme: str, rng: random.Random) -> int:
         if phoneme == "っ":
             return 60
-        char = phoneme[-1:] if phoneme else ""
-        factor = 1.0 if char in "aeiou" else 0.65
+        char = phoneme[-1:].lower() if phoneme else ""
+        is_vowel = char in "aeiou"
+        factor = 1.0 if is_vowel else 0.65
+        if is_vowel and rng.random() < self.config.stretch_prob:
+            factor *= rng.uniform(1.2, 1.6)
         factor *= rng.uniform(
             1.0 - self.config.length_var * 0.35, 1.0 + self.config.length_var * 0.2
         )
