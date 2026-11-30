@@ -374,6 +374,7 @@ class HiroMainWindow(QMainWindow):
             self._set_status("Generation settings updated")
 
     def analyze_lyrics(self):
+        self.analysis_summary = ""
         lyrics = self.lyrics_edit.toPlainText().strip()
         if not lyrics:
             QMessageBox.warning(self, self.APP_NAME, "Enter lyrics before analyzing.")
@@ -385,6 +386,7 @@ class HiroMainWindow(QMainWindow):
             self._set_status("Lyrics analyzed")
             return True
         except Exception as exc:
+            self._set_status("Analysis failed")
             QMessageBox.critical(self, self.APP_NAME, f"{type(exc).__name__}: {exc}")
             return False
 
@@ -395,8 +397,11 @@ class HiroMainWindow(QMainWindow):
             return
         try:
             self._set_status("Generating…")
-            self.analyze_lyrics()
-            p = self._make_processor()
+            if not self.analyze_lyrics():
+                return
+            p = self.last_processor
+            if p is None:
+                raise RuntimeError("The lyric processor was not initialized.")
             self.last_output_format = self.output_format.currentText()
             self.last_output = p.process_lyrics(
                 lyrics,
@@ -586,10 +591,70 @@ class HiroMainWindow(QMainWindow):
         )
 
     def _load_settings(self):
+        def read_value(key, default, converter):
+            try:
+                return converter(self.settings.value(key, default))
+            except (TypeError, ValueError):
+                return default
+
+        self.tempo.setValue(read_value("tempo", 120.0, float))
+        self.root_key.setValue(read_value("root_key", 60, int))
+        self.scale.setCurrentText(str(self.settings.value("scale", "Major Pentatonic")))
+        low = read_value("range_low", 48, int)
+        high = read_value("range_high", 76, int)
+        if low >= high:
+            low, high = 48, 76
+        self.range_low.setValue(low)
+        self.range_high.setValue(high)
+        self.base_length.setValue(read_value("base_length", 240, int))
+        self.length_var.setValue(read_value("length_var", 0.3, float))
+        self.stretch_prob.setValue(read_value("stretch_prob", 0.25, float))
+        self.seed.setValue(read_value("seed", 1234, int))
+        self.intone_level.setCurrentText(
+            str(self.settings.value("intone_level", "Medium (2)"))
+        )
+        self.use_motifs.setChecked(
+            self.settings.value("use_motifs", True, type=bool)
+        )
+        self.lyrical_mode.setChecked(
+            self.settings.value("lyrical_mode", True, type=bool)
+        )
+        self.quartertone.setChecked(
+            self.settings.value("quartertone_mode", False, type=bool)
+        )
+        self.output_format.setCurrentText(
+            str(self.settings.value("output_format", "ustx"))
+        )
+        self.project_edit.setText(
+            str(self.settings.value("project_name", "hiro_example"))
+        )
         if not self.lyrics_edit.toPlainText().strip():
             self.load_example()
 
+    def _save_settings(self):
+        values = {
+            "tempo": self.tempo.value(),
+            "root_key": self.root_key.value(),
+            "scale": self.scale.currentText(),
+            "range_low": self.range_low.value(),
+            "range_high": self.range_high.value(),
+            "base_length": self.base_length.value(),
+            "length_var": self.length_var.value(),
+            "stretch_prob": self.stretch_prob.value(),
+            "seed": self.seed.value(),
+            "intone_level": self.intone_level.currentText(),
+            "use_motifs": self.use_motifs.isChecked(),
+            "lyrical_mode": self.lyrical_mode.isChecked(),
+            "quartertone_mode": self.quartertone.isChecked(),
+            "output_format": self.output_format.currentText(),
+            "project_name": self.project_edit.text(),
+        }
+        for key, value in values.items():
+            self.settings.setValue(key, value)
+        self.settings.sync()
+
     def closeEvent(self, event):
+        self._save_settings()
         super().closeEvent(event)
 
 
