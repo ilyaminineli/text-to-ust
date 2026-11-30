@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import re
+from dataclasses import replace
 
 from .composition import MelodyConstraintOptimizer, RhythmPlanner
 from .composition.harmony import HarmonyPlanner
@@ -302,12 +303,6 @@ class HiroUSTProcessor:
                     if self.melody.history and pitches:
                         self.melody.history[-len(pitches):] = pitches
 
-                if self.config.quartertone_mode:
-                    pitches = [
-                        self._add_quartertone(pitch, pitch_rng)
-                        for pitch in pitches
-                    ]
-
                 pitch_index = 0
                 note_index = 0
                 for word_index, (_, word_phonemes) in enumerate(phrase_words):
@@ -361,6 +356,37 @@ class HiroUSTProcessor:
                 )
             )
             has_document_notes = True
+
+        if self.config.melody_optimization_enabled and self.config.song_optimization_enabled:
+            section_cadences = {
+                section_index: context.cadence_pitch_class
+                for section_index, context in enumerate(form_plan.sections)
+                if context.cadence_pitch_class is not None
+            }
+            self.pitch_optimizer.optimize_song(
+                score,
+                root=self.config.effective_root_key,
+                scale=scale,
+                profile=vocal_profile,
+                harmony_plan=self.harmony_plan,
+                section_cadences=section_cadences,
+            )
+
+        # Quarter-tone offsets are applied after whole-song optimization so
+        # the optimizer works in stable semitone space.
+        for note_index, note in enumerate(score.notes):
+            pitch = float(note.pitch)
+            if self.config.quartertone_mode and note.phoneme != "っ":
+                pitch = self._add_quartertone(int(round(pitch)), pitch_rng)
+            score.notes[note_index] = replace(note, pitch=pitch)
+
+            if output_format == "ustx":
+                tone = int(round(pitch))
+                if note_index < len(writer.notes):
+                    writer.notes[note_index]["tone"] = tone
+                    writer.notes[note_index]["tuning"] = int(round((pitch - tone) * 100))
+            else:
+                writer.set_note_pitch(note_index, pitch)
 
         score.validate()
         self.last_score = score
