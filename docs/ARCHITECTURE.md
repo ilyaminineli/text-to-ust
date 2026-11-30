@@ -32,7 +32,7 @@ If the bridge is unavailable, the analyzer has a fallback path. Check the report
 
 ### `converter/`
 
-Normalizes Japanese text and converts kana or supported Romaji forms to UTAU phonemes. The mora trie uses longest-match parsing for combinations such as `きゃ` and `しょ`.
+Normalizes Japanese text and converts kana or supported Romaji forms to UTAU phonemes. Katakana yōon is mapped before single small kana, and the mora trie uses longest-match parsing for combinations such as `きゃ` and `しょ`. A long-vowel mark (`ー`) is expanded to the vowel at the end of the preceding phoneme.
 
 ### `data/`
 
@@ -86,7 +86,7 @@ Important Japanese units include:
 - yōon: `きゃ`, `しゅ`, `ちょ`
 - gemination: `っ`
 - moraic nasal: `ん`
-- long-vowel mark: `ー`
+- long-vowel mark: `ー` (repeats the preceding vowel)
 
 Punctuation is retained in the parsed lyric data. The processor filters punctuation out before writing notes. It inserts a short pause between words and a longer pause between input lines, but punctuation does not yet change those pauses or expression.
 
