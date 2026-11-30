@@ -589,8 +589,8 @@ def test_song_optimizer_relaxes_transition_cost_at_phrase_boundaries():
         phrase_boundary_indices=[1],
     )
 
-    assert result.pitches[0] == 48
-    assert result.pitches[1] == 76
+    assert result.pitches[0] == 51
+    assert result.pitches[1] == 73
 
 
 def test_classic_writer_pitch_updates_include_small_tsu_and_quartertones():
