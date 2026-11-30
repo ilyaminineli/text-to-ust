@@ -23,26 +23,27 @@ This roadmap separates completed infrastructure from musical systems that still 
 
 Still needed: explicit mora-weight and vowel-length models, phrase-level rhythmic templates, punctuation-aware breathing, rests inside phrases, ties, syncopation profiles and full-bar/section rhythm planning. The present planner fits desired note lengths to a grid; it is not yet a complete prosody engine.
 
-### M3 — Harmonic planning: foundation implemented
+### M3 — Harmonic planning: initial integration implemented
 
 - HarmonyPlanner uses music21 to turn Roman-numeral progressions into timed chord events.
 - Chord pitch classes and chord membership can be queried at any tick.
-- Key-signature accidental counts are available for USTX metadata.
+- Optional harmony_progression configuration accepts Roman numerals such as I, V, vi, IV; the progression can loop across the song.
+- When a progression is configured, the melody optimizer softly rewards chord tones, with a stronger preference at content-word accents.
+- USTX key-signature metadata is derived from the actual tonic implied by the selected scale and root.
 
-Still needed: connect harmonic events to note-candidate scoring, choose progressions from section roles, support modulation, plan cadences from actual harmony, and provide optional chord/backing tracks. The current default melody renderer is still monophonic and does not yet consume HarmonyPlan when choosing pitches.
+Still needed: choose progressions automatically from section roles, support modulation, distinguish structural harmony from passing chords, plan phrase cadences from harmonic function, and provide optional chord/backing tracks. Harmony is currently used as a soft melody-selection preference rather than a full accompaniment or tonal-arrangement engine.
 
-### M4 — Melody constraints and voice-leading: existing engine plus next integration
+### M4 — Melody constraints and voice-leading: phrase-level optimizer implemented
 
-The current phrase/form planner remains responsible for phrase contours, interval motifs, section families and broad register changes. The next version should expose candidate notes to a whole-phrase optimizer, combining:
+- The existing phrase/form planner still supplies contour, interval motifs, section families and register targets.
+- MelodyConstraintOptimizer uses OR-Tools CP-SAT to select nearby scale pitches while preserving the intended line.
+- It penalizes deviations from the generated pitch targets, large melodic leaps, notes outside a comfortable tessitura and repeated use of the absolute range extremes.
+- Optional chord events reward chord tones, especially at content-word accents.
+- Planned section cadences become hard final-note pitch-class constraints when the target is available in the selected scale.
+- A deterministic dynamic-programming fallback is provided when CP-SAT is unavailable or cannot find a solution.
+- The optimized phrase ending is carried into the next phrase to preserve transition continuity.
 
-- chord-tone and scale-tone rewards;
-- bounded leaps and post-leap recovery;
-- comfortable tessitura and climax headroom;
-- contour and melodic-skeleton constraints;
-- transition costs between section and phrase boundaries;
-- explicit cadential targets.
-
-OR-Tools should optimize a compact set of structural note positions first. Passing notes and ornamentation should be realized only after the skeleton is stable.
+Still needed: joint optimization of the entire song rather than one phrase at a time, explicit post-leap recovery/voice-leading rules, phrase-to-phrase motif constraints inside the optimizer, melodic-skeleton planning, singer-specific phonetic sustain limits and section-aware intensity shaping.
 
 ### M5 — Motif and thematic development: next
 
