@@ -446,6 +446,10 @@ class HiroUSTProcessor:
             self.last_expression_plan = VocalExpressionPlanner().plan(score)
             for curve in self.last_expression_plan.curves:
                 writer.add_curve(curve.abbr, curve.xs, curve.ys)
+            # Replace the serializer's legacy per-note random vibrato with the
+            # deterministic phrase/section plan for this generated score.
+            for note_index in range(len(writer.notes)):
+                writer.set_note_vibrato(note_index, {})
             for directive in self.last_expression_plan.vibrato:
                 writer.set_note_vibrato(
                     directive.note_index,
