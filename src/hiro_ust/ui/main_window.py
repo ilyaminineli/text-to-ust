@@ -394,12 +394,13 @@ class HiroMainWindow(QMainWindow):
             return False
 
     def generate(self):
+        self.last_output = ""
+        self.melody_preview.set_notes([])
         lyrics = self.lyrics_edit.toPlainText().strip()
         if not lyrics:
             QMessageBox.warning(self, self.APP_NAME, "Enter lyrics before generating.")
+            self._set_status("Enter lyrics before generating")
             return
-        self.last_output = ""
-        self.melody_preview.set_notes([])
         try:
             self._set_status("Generating…")
             if not self.analyze_lyrics():
@@ -420,6 +421,7 @@ class HiroMainWindow(QMainWindow):
                 f"Generated {len(self.melody_preview.piano_roll.notes)} notes"
             )
         except Exception as exc:
+            self._set_status("Generation failed")
             QMessageBox.critical(self, self.APP_NAME, f"{type(exc).__name__}: {exc}")
 
     def show_structure(self):
