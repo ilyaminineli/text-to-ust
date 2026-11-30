@@ -48,7 +48,7 @@ Contains the phrase melody engine, movement presets, and scale definitions. Phra
 
 The alternative stepwise mode also renders the complete line in one pass and receives the same word-boundary cues, but does not use a contour or motif. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature. When motif reuse is enabled, complete-line interval patterns are retained and may recur on later lines in the same generation.
 
-The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending, while each line resolves only once at its final note. The line-ending punctuation sets the cadence preference.
+The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Consecutive lines are gently connected through the previous line ending, while cadence is considered only at the final note. Line-ending punctuation sets the probability of that cadence decision.
 
 ### `generator/`
 
