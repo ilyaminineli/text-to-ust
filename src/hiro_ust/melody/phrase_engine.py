@@ -185,10 +185,23 @@ class PhraseMelodyEngine:
 
         index = min(range(len(pool)), key=lambda i: abs(pool[i] - register))
         result = [pool[index]]
+        repeat_weight = max(0.0, self.policy.repeat_probability)
+        step_weight = max(0.0, self.policy.step_probability) / 2
+        leap_weight = max(0.0, self.policy.leap_probability) / 2
+        weights = (
+            leap_weight,
+            step_weight,
+            repeat_weight,
+            step_weight,
+            leap_weight,
+        )
+        if not any(weights):
+            weights = (0, 1, 0, 1, 0)
+
         for _ in range(1, length):
             move = self.rng.choices(
                 (-2, -1, 0, 1, 2),
-                weights=(0.08, 0.28, 0.28, 0.28, 0.08),
+                weights=weights,
                 k=1,
             )[0]
             index = max(0, min(len(pool) - 1, index + move))
