@@ -13,9 +13,9 @@ Japanese reading analysis
   ↓
 Mora parsing and phonemization
   ↓
-Phrase melody planning
+Phrase planning or note-by-note movement
   ↓
-Note timing and pitch selection
+Scale/range selection and note timing
   ↓
 UST / USTX serialization
 ```
@@ -44,9 +44,9 @@ Splits input into section headings and whitespace-separated lyric units, sends t
 
 ### `melody/`
 
-Contains the phrase melody engine and scale definitions. The phrase engine chooses a contour and an interval pattern for each phrase plan, then selects pitches from the configured scale and MIDI range. It keeps a small list of interval patterns for possible reuse during the same run.
+Contains the phrase melody engine, movement presets, and scale definitions. Phrase mode chooses a contour and interval pattern for each lyric unit. The alternative stepwise mode moves through nearby notes in the selected scale without planning a contour. The movement preset changes the balance of repeated notes, steps, and leaps. Motif reuse can be disabled; when enabled, interval patterns are kept for the current generation only.
 
-In the current processor, a phrase plan is created for each lyric unit. This is narrower than planning across a complete sung line or section.
+The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Phrase planning stops at each whitespace-separated lyric unit rather than continuing across an entire sung line or section.
 
 ### `generator/`
 
@@ -62,7 +62,7 @@ The PySide6 interface owns the main window, menus, settings, file dialogs, lyric
 
 ## Reproducibility
 
-The phrase engine uses a seeded random generator. The processor also uses a seeded generator for note lengths. When debugging a change, keep the input and seed fixed so that output differences are easier to inspect.
+The processor creates fresh seeded melody, timing, and quarter-tone random generators for each call to `process_lyrics`. Reusing the same processor instance with the same input and settings therefore reproduces the same output.
 
 ## Japanese lyric handling
 
@@ -113,23 +113,35 @@ The writers serialize note events into the target format. UST fields include:
 - `PBM`
 - `Flags`
 
-UST stores integer note numbers. Pitch bends are represented separately in the output format where supported.
+Classic UST stores integer note numbers and represents fractional semitones with pitch-bend fields. USTX uses its per-note `tuning` value in cents. The USTX writer also stores preutterance and overlap adjustments as the first phoneme override. The legacy UTAU envelope string is not mapped to USTX.
 
 ## Testing
 
-The repository currently has no checked-in `tests/` directory. Useful regression cases for future tests include:
+The checked-in regression suite covers:
 
-1. kana and Romaji conversion
-2. yōon and small-tsu handling
-3. kanji readings with and without the Node.js bridge
-4. fixed-seed generation
-5. scale and MIDI-range constraints
-6. UST/USTX output parsing
+- scale transposition and MIDI-range limits
+- optional motif storage
+- stepwise note generation
+- movement-preset differences
+- vowel-extension probability
+- repeated fixed-seed generation
+- quarter-tone serialization in UST and USTX
+- USTX phoneme timing offsets and Japanese vowel detection
 
-Golden output fixtures can help detect unintended changes, but generated results should be reviewed musically as well as syntactically.
+Run it with:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pip install -e .
+pytest -q
+```
+
+Generated results still need musical review in UTAU or OpenUtau; the tests check data and control flow, not vocal quality.
 
 ## Development notes
 
-The UI and processor are separate, but some controls currently represent planned or partially wired behavior. Before documenting a setting as active, trace it from the widget into `GeneratorConfig` and then into the generation code.
+The current GUI exposes the settings used by the active processor: tempo, root, scale, MIDI range, base note length, note-length variation, vowel-extension chance, movement preset, motif reuse, phrase/stepwise mode, quarter-tone mode, and output format.
 
-The next architectural improvement is to define explicit note and phrase data structures shared between planning, expression, preview, and serialization. That would make it easier to add line-level phrase planning without putting those decisions in the writers.
+The older `voice`, `flat_mode`, `chord_mode`, and `accent` fields remain in `GeneratorConfig` for compatibility but are not read by the active processor. Preutterance and overlap are passed to classic UST as note fields and to USTX as phoneme deltas. The UTAU envelope string is only used by classic UST.
+
+The next architectural improvement is line-level phrase planning. That requires the parser to preserve a complete sung line as one generation unit rather than splitting each whitespace group into its own phrase.
