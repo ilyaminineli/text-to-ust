@@ -88,13 +88,14 @@ Hiro reads Japanese lyrics in Hiragana or Katakana, and supported Romaji input. 
 - Japanese readings from the bundled Kuroshiro/Kuromoji analyzer when its Node.js bridge is available
 - scale-constrained pitches within the configured MIDI range
 - phrase contours or a simpler note-by-note mode
-- optional reuse of interval motifs
+- optional reuse of interval motifs and recurring section themes
+- section-level register and contour development for verses, choruses, pre-choruses, bridges, intros, and outros
 - Tight, Medium, Wide, and Wild movement presets
 - seeded note and timing choices
 - probabilistic vowel-length extension
 - optional quarter-tone notes in UST and USTX
 
-The phrase mode plans one continuous melody across each complete lyric line. Word starts remain internal articulation cues: content words receive a restrained lift, while particles and auxiliaries sit lower. Words keep their shorter timing gaps, but those gaps no longer restart the contour or cadence. Motifs can recur between lines during the same generation, and one cadence decision is made at the line ending, with its strength guided by punctuation. Turn phrase mode off to keep the same line-wide flow with simpler note-by-note movement. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
+The phrase mode plans one continuous melody across each complete lyric line. Word starts remain internal articulation cues: content words receive a restrained lift, while particles and auxiliaries sit lower. Words keep their shorter timing gaps, but those gaps no longer restart the contour or cadence. Above that, each non-empty section receives a multi-line plan: verses build from a lower register, choruses occupy a contrasting higher register and share a recurring thematic interval pattern, pre-choruses rise toward the chorus, and bridges/outros provide contrasting or falling shapes. Repeated section families such as `[Chorus]` and `[Chorus 2]` reuse the same section theme when motif reuse is enabled. The final sung line of each section receives a stronger tonic landing. Turn phrase mode off to keep simpler note-by-note movement while retaining section register arcs and section-ending resolution. Section headings such as `[Verse 1]`, `[Chorus]`, `[Pre-Chorus]`, and `[Bridge]` are accepted by the lyric parser.
 
 ## Install for development
 
@@ -126,7 +127,7 @@ The parser keeps the original lyric lines and groups whitespace-separated units 
 
 ## Melody and preview
 
-The phrase engine chooses one contour and interval pattern for an entire lyric line, then maps pitches to the selected scale and vocal range. Internal word boundaries carry POS-aware articulation cues without splitting the melody into separate word phrases. Line motifs can recur later in the same generation, and punctuation influences the strength of the line-ending cadence.
+The section planner assigns each section a family profile, line-by-line register arc, contour sequence, and (when enabled) shared theme intervals. Phrase planning develops each lyric line inside that section plan while preserving POS-aware word articulation. Verse/chorus sections therefore have distinct melodic identities, repeated chorus headings can recall the same theme, and the final line of a section is guided toward the tonic. Punctuation continues to influence non-final line cadence preference.
 
 The **Melody** preview displays note positions, durations, pitches, and lyrics on a piano roll. Select notes with Ctrl, select a range with Shift, or drag across the roll. Use **Play** to hear the full preview or **Play selection** to hear selected notes.
 
@@ -136,7 +137,7 @@ Preview playback is a simple synthesized reference tone written to a temporary W
 
 The **Root / transpose note** anchors the selected scale in MIDI space. The low and high note fields limit the pitches that can be used. The movement preset sets the balance of repeats, steps, and larger leaps, their maximum intervals, and how much variation is allowed when choosing between nearby notes.
 
-**Phrase-based melody** plans a contour and interval pattern for each lyric unit. Turn it off for note-by-note movement. **Reuse earlier motifs** lets the phrase engine carry interval patterns between units in the same generation.
+**Phrase-based melody** plans a contour and interval pattern for each lyric line inside its section's multi-line arc. Turn it off for note-by-note movement; section register contrasts and section-ending tonic landings remain active. **Reuse earlier motifs** lets the engine carry line motifs between phrases and retain a shared thematic interval pattern across repeated section families in the same generation.
 
 **Vowel extension chance** is applied to phonemes ending in a vowel. When selected, the note receives a longer duration. **Quarter-tone pitch** gives eligible notes a deterministic half-semitone offset. UST stores that as pitch-bend data; USTX stores it in the note's cent tuning value.
 
@@ -146,8 +147,9 @@ The random seed controls melody, timing, and quarter-tone choices. The same lyri
 
 Hiro creates a draft arrangement; it does not replace manual tuning for a particular voicebank. In the current generation path:
 
-- lyric units are still analyzed individually, but phrase planning is line-level; it does not yet join melody contours across separate input lines
-- punctuation is retained during parsing but does not yet drive rests or note expression
+- section planning coordinates lines within a section, but there is not yet a whole-song form plan that develops transitions and thematic returns across the complete verse/chorus/bridge sequence
+- section families are inferred from common heading names; custom headings retain their own normalized identity rather than receiving a specialised arrangement profile
+- punctuation is retained during parsing; it affects non-final line cadence preference but does not yet drive rests or note expression
 - the preview uses simple synthesized tones rather than a UTAU resampler
 - Japanese pitch-accent modeling and voicebank-specific phonetic rules are not part of the active phrase engine
 - the legacy `voice`, `flat_mode`, `chord_mode`, and `accent` configuration fields are not consumed by the current processor

@@ -39,21 +39,26 @@ class HiroUSTProcessor:
             else USTXWriter(project_name, self.config.tempo)
         )
         has_document_notes = False
+        scale = SCALES[self.config.scale]
+        base_register = max(
+            self.config.range_low,
+            min(
+                self.config.range_high,
+                self.config.effective_root_key + int(scale[0]),
+            ),
+        )
+
         for section in doc.sections:
-            section_has_notes = False
-            section_gap_pending = has_document_notes
-            for line_index, line in enumerate(section.lines):
-                # Flatten only for melodic planning. Keep the original words so
-                # timing and linguistic boundaries remain available to the writer.
+            # Prepare the complete section before planning any of its lines.
+            prepared_lines = []
+            for line in section.lines:
                 phrase_words: list[tuple[object, list[str]]] = []
                 line_phonemes: list[str] = []
                 word_boundaries: list[int] = []
                 word_roles: list[str] = []
-
                 for word in line.words:
                     word_phonemes = [
-                        phoneme
-                        for phoneme in word.phonemes
+                        phoneme for phoneme in word.phonemes
                         if phoneme not in "。、！？,，…"
                     ]
                     if not word_phonemes:
@@ -63,33 +68,48 @@ class HiroUSTProcessor:
                         word_roles.append(getattr(word, "melodic_role", "neutral"))
                     phrase_words.append((word, word_phonemes))
                     line_phonemes.extend(word_phonemes)
+                if line_phonemes:
+                    prepared_lines.append(
+                        (line, phrase_words, line_phonemes, word_boundaries, word_roles)
+                    )
 
-                if not line_phonemes:
-                    continue
+            if not prepared_lines:
+                continue
 
-                if section_gap_pending:
-                    writer.add_rest(self.config.base_length * 2)
-                    section_gap_pending = False
-                elif line_index and section_has_notes:
+            section_plan = self.melody.plan_section(
+                getattr(section, "name", "Main"),
+                [len(item[2]) for item in prepared_lines],
+                base_register,
+                self.config.range_low,
+                self.config.range_high,
+            )
+            if has_document_notes:
+                writer.add_rest(self.config.base_length * 2)
+
+            for line_index, (
+                line, phrase_words, line_phonemes, word_boundaries, word_roles
+            ) in enumerate(prepared_lines):
+                if line_index:
                     writer.add_rest(self.config.base_length)
-
-                scale = SCALES[self.config.scale]
-                register = max(
-                    self.config.range_low,
-                    min(
-                        self.config.range_high,
-                        self.config.effective_root_key + int(scale[0]),
-                    ),
+                line_register = (
+                    section_plan.line_registers[line_index]
+                    if section_plan.line_registers else base_register
                 )
+                is_section_final = line_index == len(prepared_lines) - 1
+
                 if self.config.lyrical_mode:
                     plan = self.melody.plan_phrase(
                         len(line_phonemes),
-                        register,
+                        line_register,
                         word_boundaries=word_boundaries,
                         word_roles=word_roles,
                         cadence_strength=self._line_cadence_strength(
                             getattr(line, "punctuation", "")
                         ),
+                        section_plan=section_plan,
+                        section_line_index=line_index,
+                        section_final=is_section_final,
+                        section_cadence_strength=section_plan.cadence_strength,
                     )
                     pitches = self.melody.render_phrase(
                         plan,
@@ -105,9 +125,11 @@ class HiroUSTProcessor:
                         scale=scale,
                         low=self.config.range_low,
                         high=self.config.range_high,
-                        register=register,
+                        register=line_register,
                         word_boundaries=word_boundaries,
                         word_roles=word_roles,
+                        section_final=is_section_final,
+                        section_cadence_strength=section_plan.cadence_strength,
                     )
 
                 if self.config.quartertone_mode:
@@ -115,7 +137,6 @@ class HiroUSTProcessor:
                         self._add_quartertone(pitch, pitch_rng)
                         for pitch in pitches
                     ]
-
                 pitch_index = 0
                 for word_index, (_, word_phonemes) in enumerate(phrase_words):
                     if word_index:
@@ -141,9 +162,7 @@ class HiroUSTProcessor:
                                 intensity=self.config.intensity_base,
                                 envelope=self.config.envelope,
                             )
-
-                section_has_notes = True
-                has_document_notes = True
+            has_document_notes = True
         return writer.finalize()
 
     def _line_cadence_strength(self, punctuation: str) -> float:
