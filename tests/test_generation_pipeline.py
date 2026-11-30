@@ -435,9 +435,13 @@ def test_section_planning_runs_once_per_nonempty_section_and_marks_its_final_lin
             self.sections = []
             self.phrases = []
 
-        def plan_section(self, name, line_lengths, register, low, high):
+        def plan_section(
+            self, name, line_lengths, register, low, high, form_context=None
+        ):
             self.sections.append((name, tuple(line_lengths)))
-            return super().plan_section(name, line_lengths, register, low, high)
+            return super().plan_section(
+                name, line_lengths, register, low, high, form_context=form_context
+            )
 
         def plan_phrase(self, length, register, contour_bias=0.0, **kwargs):
             self.phrases.append(
@@ -488,6 +492,165 @@ def test_section_final_stepwise_phrase_resolves_to_the_tonic():
         register=60, section_final=True, section_cadence_strength=1.0,
     )
     assert notes[-1] % 12 == 0
+
+
+
+def test_whole_song_form_identifies_build_lift_bridge_return_and_final_chorus():
+    engine = PhraseMelodyEngine(seed=71)
+    names = [
+        "Intro", "Verse 1", "Pre-Chorus", "Chorus 1",
+        "Verse 2", "Pre-Chorus 2", "Chorus 2", "Bridge",
+        "Final Chorus", "Outro",
+    ]
+    form = engine.plan_form(
+        [(name, [10, 10, 10]) for name in names],
+        register=60, low=48, high=84, root=60,
+        scale=SCALES["Major Pentatonic"],
+    )
+    sections = form.sections
+    assert [section.family for section in sections] == [
+        "intro", "verse", "pre_chorus", "chorus", "verse",
+        "pre_chorus", "chorus", "bridge", "chorus", "outro",
+    ]
+    assert sections[2].transition_out == "set_up_chorus"
+    assert sections[3].transition_in == "lift"
+    assert sections[7].transition_in == "contrast"
+    assert sections[8].role == "final_chorus"
+    assert sections[8].transition_in == "return"
+    assert sections[8].register_shift > sections[3].register_shift
+    assert sections[7].cadence_pitch_class == 7
+    assert sections[-1].cadence_pitch_class == 0
+
+
+def test_form_context_keeps_final_chorus_theme_but_expands_its_contour_and_register():
+    engine = PhraseMelodyEngine(seed=72)
+    names = ["Verse 1", "Chorus", "Bridge", "Final Chorus"]
+    form = engine.plan_form(
+        [(name, [12, 12]) for name in names],
+        register=60, low=48, high=84, root=60,
+        scale=SCALES["Major Pentatonic"],
+    )
+    first_chorus = engine.plan_section(
+        "Chorus", [12, 12], 60, 48, 84, form_context=form.sections[1]
+    )
+    final_chorus = engine.plan_section(
+        "Final Chorus", [12, 12], 60, 48, 84, form_context=form.sections[3]
+    )
+    assert final_chorus.form_role == "final_chorus"
+    assert final_chorus.theme_intervals == first_chorus.theme_intervals
+    assert final_chorus.line_registers[0] > first_chorus.line_registers[0]
+    assert final_chorus.line_contours[0] == "arch"
+    assert final_chorus.next_family == ""
+
+
+def test_plan_form_is_deterministic_for_a_fixed_seed():
+    def generate():
+        engine = PhraseMelodyEngine(seed=73)
+        return engine.plan_form(
+            [
+                ("Verse 1", [8, 9]),
+                ("Chorus", [12, 12]),
+                ("Bridge", [7, 8]),
+                ("Final Chorus", [12, 12]),
+            ],
+            register=60, low=48, high=84, root=60,
+            scale=SCALES["Major Pentatonic"],
+        )
+    assert generate() == generate()
+
+
+def test_processor_plans_entire_form_before_individual_sections():
+    class FormSpy(PhraseMelodyEngine):
+        def __init__(self):
+            super().__init__(seed=74)
+            self.form_calls = []
+            self.section_calls = []
+
+        def plan_form(self, sections, **kwargs):
+            self.form_calls.append(
+                tuple((name, tuple(lengths)) for name, lengths in sections)
+            )
+            return super().plan_form(sections, **kwargs)
+
+        def plan_section(
+            self, name, line_lengths, register, low, high, form_context=None
+        ):
+            self.section_calls.append(
+                (name, form_context.role if form_context else None)
+            )
+            return super().plan_section(
+                name, line_lengths, register, low, high, form_context=form_context
+            )
+
+    class SongParser:
+        def parse(self, _lyrics, _phonemizer):
+            return FakeDocument(
+                sections=[
+                    FakeSection(
+                        name="Verse 1",
+                        lines=[FakeLine(words=[FakeWord(["a", "ka"])])],
+                    ),
+                    FakeSection(
+                        name="Chorus",
+                        lines=[FakeLine(words=[FakeWord(["i", "shi"])])],
+                    ),
+                    FakeSection(
+                        name="Bridge",
+                        lines=[FakeLine(words=[FakeWord(["a", "ka"])])],
+                    ),
+                    FakeSection(
+                        name="Final Chorus",
+                        lines=[FakeLine(words=[FakeWord(["i", "shi"])])],
+                    ),
+                ]
+            )
+
+    processor = HiroUSTProcessor(GeneratorConfig())
+    processor.lyric_parser = SongParser()
+    engine = FormSpy()
+    processor._create_melody_engine = lambda: engine
+    processor.process_lyrics("fixture")
+    assert engine.form_calls == [(
+        ("Verse 1", (2,)),
+        ("Chorus", (2,)),
+        ("Bridge", (2,)),
+        ("Final Chorus", (2,)),
+    )]
+    assert engine.section_calls == [
+        ("Verse 1", "verse"),
+        ("Chorus", "chorus"),
+        ("Bridge", "bridge"),
+        ("Final Chorus", "final_chorus"),
+    ]
+
+
+def test_section_ending_uses_form_transition_tone_instead_of_always_tonic():
+    engine = PhraseMelodyEngine(seed=75)
+    form = engine.plan_form(
+        [("Verse 1", [12]), ("Chorus", [12])],
+        register=60, low=36, high=84, root=60,
+        scale=SCALES["Major Pentatonic"],
+    )
+    verse_plan = engine.plan_section(
+        "Verse 1", [12], 60, 36, 84, form_context=form.sections[0]
+    )
+    phrase = engine.plan_phrase(
+        12, 60, section_plan=verse_plan, section_final=True
+    )
+    notes = engine.render_phrase(
+        phrase, root=60, scale=SCALES["Major Pentatonic"], low=36, high=84
+    )
+    assert notes[-1] % 12 == form.sections[0].cadence_pitch_class == 7
+
+
+def test_stepwise_section_ending_uses_planned_transition_tone():
+    engine = PhraseMelodyEngine(seed=76)
+    notes = engine.render_stepwise(
+        12, root=60, scale=SCALES["Major Pentatonic"], low=36, high=84,
+        register=60, section_final=True, section_cadence_strength=1.0,
+        section_cadence_pitch_class=7,
+    )
+    assert notes[-1] % 12 == 7
 
 
 def test_word_pause_is_shorter_than_line_pause():
