@@ -23,6 +23,8 @@ class MelodyPolicy:
     step_probability: float = 0.62
     repeat_probability: float = 0.12
     leap_probability: float = 0.16
+    max_step_interval: int = 4
+    max_large_interval: int = 5
     motif_probability: float = 0.45
     cadence_strength: float = 0.9
     contour_strength: float = 0.7
@@ -100,14 +102,33 @@ class PhraseMelodyEngine:
             repeat_weight, step_weight, leap_weight = 0.12, 0.62, 0.16
             total_weight = repeat_weight + step_weight + leap_weight
 
+        normal_limit = max(1, int(self.policy.max_step_interval))
+        large_limit = max(normal_limit, int(self.policy.max_large_interval))
+        normal_intervals = [
+            interval
+            for magnitude in range(1, normal_limit + 1)
+            for interval in (-magnitude, magnitude)
+        ]
+        normal_weights = [
+            float(normal_limit + 1 - abs(interval))
+            for interval in normal_intervals
+        ]
+        large_intervals = [
+            interval
+            for magnitude in range(normal_limit + 1, large_limit + 1)
+            for interval in (-magnitude, magnitude)
+        ]
+
         for _ in range(max(1, length - 1)):
             choice = self.rng.random() * total_weight
             if choice < repeat_weight:
                 step = 0
-            elif choice < repeat_weight + step_weight:
-                step = self.rng.choice((-2, -1, 1, 2))
+            elif choice < repeat_weight + step_weight or not large_intervals:
+                step = self.rng.choices(
+                    normal_intervals, weights=normal_weights, k=1
+                )[0]
             else:
-                step = self.rng.choice((-5, -4, 3, 4, 5))
+                step = self.rng.choice(large_intervals)
             steps.append(step)
         return tuple(steps)
 
@@ -191,26 +212,47 @@ class PhraseMelodyEngine:
 
         index = min(range(len(pool)), key=lambda i: abs(pool[i] - register))
         result = [pool[index]]
-        repeat_weight = max(0.0, self.policy.repeat_probability)
-        step_weight = max(0.0, self.policy.step_probability) / 2
-        leap_weight = max(0.0, self.policy.leap_probability) / 2
-        weights = (
-            leap_weight,
-            step_weight,
-            repeat_weight,
-            step_weight,
-            leap_weight,
+        normal_limit = max(1, int(self.policy.max_step_interval))
+        large_limit = max(normal_limit, int(self.policy.max_large_interval))
+        category_weights = (
+            max(0.0, self.policy.repeat_probability),
+            max(0.0, self.policy.step_probability),
+            max(0.0, self.policy.leap_probability),
         )
-        if not any(weights):
-            weights = (0, 1, 0, 1, 0)
 
         for _ in range(1, length):
-            move = self.rng.choices(
-                (-2, -1, 0, 1, 2),
-                weights=weights,
+            current = pool[index]
+            category = self.rng.choices(
+                ("repeat", "step", "leap"),
+                weights=category_weights,
                 k=1,
             )[0]
-            index = max(0, min(len(pool) - 1, index + move))
+            if category == "repeat":
+                result.append(current)
+                continue
+
+            if category == "leap":
+                candidates = [
+                    note
+                    for note in pool
+                    if normal_limit < abs(note - current) <= large_limit
+                ]
+            else:
+                candidates = [
+                    note
+                    for note in pool
+                    if 0 < abs(note - current) <= normal_limit
+                ]
+            if not candidates and category == "leap":
+                candidates = [
+                    note
+                    for note in pool
+                    if 0 < abs(note - current) <= normal_limit
+                ]
+            if candidates:
+                weights = [1.0 / abs(note - current) for note in candidates]
+                chosen = self.rng.choices(candidates, weights=weights, k=1)[0]
+                index = pool.index(chosen)
             result.append(pool[index])
         self.history.extend(result)
         return result
