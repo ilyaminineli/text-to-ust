@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import random
 
+from .composition import RhythmPlanner
+from .composition.harmony import HarmonyPlanner
 from .config import GeneratorConfig, HiroConfig
 from .converter import HiroUSTGenerator, Phonemizer
 from .generator import USTWriter
@@ -12,10 +14,11 @@ from .lyrics import LyricParser
 from .melody import SCALES
 from .melody.intone_utils import get_intone_settings
 from .melody.phrase_engine import MelodyPolicy, PhraseMelodyEngine
+from .score import Score, ScoreNote, ScoreSection, TimeSignature
 
 
 class HiroUSTProcessor:
-    """Parse -> furigana -> phonemize -> phrase melody -> serialize."""
+    """Parse -> read -> phonemize -> plan -> realize -> serialize."""
 
     def __init__(self, config: GeneratorConfig | None = None):
         self.config = config or GeneratorConfig()
@@ -23,6 +26,20 @@ class HiroUSTProcessor:
         self.phonemizer = Phonemizer()
         self.lyric_parser = LyricParser()
         self.melody = self._create_melody_engine()
+        self.last_score: Score | None = None
+
+    @staticmethod
+    def _key_metadata(root: int, scale_name: str) -> tuple[str, int]:
+        """Derive the conventional key signature from the configured tonic."""
+        mode = "minor" if "minor" in str(scale_name).casefold() else "major"
+        try:
+            from music21 import key as music_key, pitch
+
+            tonic = pitch.Pitch(midi=int(root)).name
+            signature = int(music_key.Key(tonic, mode).sharps)
+            return f"{tonic} {mode}", signature
+        except (ImportError, ValueError, TypeError):
+            return "C major", 0
 
     def process_lyrics(
         self, lyrics: str, project_name: str = "Hiro_Main", output_format: str = "ustx"
@@ -33,12 +50,37 @@ class HiroUSTProcessor:
         self.melody = self._create_melody_engine()
         rng = random.Random(self.config.seed + 17)
         pitch_rng = random.Random(self.config.seed + 31)
+        meter = TimeSignature(
+            self.config.meter_numerator, self.config.meter_denominator
+        )
+        key_name, key_signature = self._key_metadata(
+            self.config.effective_root_key, self.config.scale
+        )
         writer = (
             USTWriter(project_name, self.config.tempo)
             if output_format == "ust"
-            else USTXWriter(project_name, self.config.tempo)
+            else USTXWriter(
+                project_name,
+                self.config.tempo,
+                key=key_signature,
+                beat_per_bar=meter.numerator,
+                beat_unit=meter.denominator,
+                resolution=480,
+            )
         )
-        has_document_notes = False
+        score = Score(
+            name=project_name,
+            tempo=self.config.tempo,
+            resolution=480,
+            meter=meter,
+            key_signature=key_name,
+        )
+        rhythm = RhythmPlanner(
+            resolution=score.resolution,
+            meter=meter,
+            grid_ticks=self.config.rhythm_grid,
+            seed=self.config.seed,
+        )
         scale = SCALES[self.config.scale]
         base_register = max(
             self.config.range_low,
@@ -50,7 +92,6 @@ class HiroUSTProcessor:
 
         prepared_sections = []
         for section in doc.sections:
-            # Prepare all lyric lines so the form planner sees the whole document.
             prepared_lines = []
             for line in section.lines:
                 phrase_words: list[tuple[object, list[str]]] = []
@@ -92,19 +133,23 @@ class HiroUSTProcessor:
             scale=scale,
         )
 
-        for (section, prepared_lines), form_context in zip(
-            prepared_sections, form_plan.sections
+        has_document_notes = False
+        for section_index, ((section, prepared_lines), form_context) in enumerate(
+            zip(prepared_sections, form_plan.sections)
         ):
+            if has_document_notes:
+                writer.add_rest(self.config.base_length * 2)
+            section_start = writer.position
+            section_name = getattr(section, "name", "Main")
+
             section_plan = self.melody.plan_section(
-                getattr(section, "name", "Main"),
+                section_name,
                 [len(item[2]) for item in prepared_lines],
                 base_register,
                 self.config.range_low,
                 self.config.range_high,
                 form_context=form_context,
             )
-            if has_document_notes:
-                writer.add_rest(self.config.base_length * 2)
 
             for line_index, (
                 line, phrase_words, line_phonemes, word_boundaries, word_roles
@@ -159,32 +204,95 @@ class HiroUSTProcessor:
                         self._add_quartertone(pitch, pitch_rng)
                         for pitch in pitches
                     ]
+
+                raw_lengths = [
+                    self._note_length(phoneme, rng) for phoneme in line_phonemes
+                ]
+                fixed_durations = {
+                    index: 60
+                    for index, phoneme in enumerate(line_phonemes)
+                    if phoneme == "っ"
+                }
+                pause_ticks = max(
+                    HiroConfig.MIN_NOTE_LEN, self.config.base_length // 2
+                )
+                pause_before = {
+                    boundary: pause_ticks for boundary in word_boundaries
+                }
+                accent_indices = [
+                    boundary
+                    for boundary, role in zip(word_boundaries, word_roles)
+                    if role == "content"
+                ]
+                if self.config.meter_aware_rhythm:
+                    rhythm_plan = rhythm.plan(
+                        raw_lengths,
+                        start_tick=writer.position,
+                        accent_indices=accent_indices,
+                        pause_before=pause_before,
+                        fixed_durations=fixed_durations,
+                        min_duration=60,
+                        max_duration=HiroConfig.MAX_NOTE_LEN,
+                    )
+                    note_lengths = [event.duration for event in rhythm_plan.notes]
+                else:
+                    note_lengths = raw_lengths
+
                 pitch_index = 0
+                note_index = 0
                 for word_index, (_, word_phonemes) in enumerate(phrase_words):
                     if word_index:
-                        writer.add_rest(
-                            max(HiroConfig.MIN_NOTE_LEN, self.config.base_length // 2)
-                        )
+                        writer.add_rest(pause_ticks)
                     for phoneme in word_phonemes:
                         pitch = pitches[pitch_index]
+                        length = note_lengths[note_index]
+                        note_position = writer.position
+                        accent = note_index in accent_indices
                         pitch_index += 1
-                        length = self._note_length(phoneme, rng)
+                        note_index += 1
+                        lyric = self.generator.romaji_to_hiragana(phoneme)
                         if phoneme == "っ":
                             writer.add_small_tsu(
                                 self.config.effective_root_key,
-                                length=min(60, length),
+                                length=length,
                             )
+                            score_pitch = float(self.config.effective_root_key)
                         else:
                             writer.add_note(
                                 length=length,
-                                lyric=self.generator.romaji_to_hiragana(phoneme),
+                                lyric=lyric,
                                 note_num=pitch,
                                 pre_utter=self.config.pre_utterance,
                                 voice_overlap=self.config.voice_overlap,
                                 intensity=self.config.intensity_base,
                                 envelope=self.config.envelope,
                             )
+                            score_pitch = float(pitch)
+                        score.notes.append(
+                            ScoreNote(
+                                position=note_position,
+                                duration=length,
+                                pitch=score_pitch,
+                                lyric=lyric,
+                                phoneme=phoneme,
+                                section_index=section_index,
+                                line_index=line_index,
+                                accent=accent,
+                            )
+                        )
+            score.sections.append(
+                ScoreSection(
+                    name=section_name,
+                    start_tick=section_start,
+                    end_tick=writer.position,
+                    index=section_index,
+                    family=form_context.family,
+                )
+            )
             has_document_notes = True
+
+        score.validate()
+        self.last_score = score
         return writer.finalize()
 
     def _line_cadence_strength(self, punctuation: str) -> float:
