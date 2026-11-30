@@ -1029,4 +1029,11 @@ def test_processor_serializes_expression_planner_vibrato_to_ustx():
 
     assert processor.last_expression_plan is not None
     assert processor.last_expression_plan.vibrato
-    assert any(note["vibrato"]["length"] > 0 for note in notes)
+    planned = {
+        item.note_index for item in processor.last_expression_plan.vibrato
+    }
+    serialized = {
+        index for index, note in enumerate(notes)
+        if note["vibrato"]["length"] > 0
+    }
+    assert serialized == planned
