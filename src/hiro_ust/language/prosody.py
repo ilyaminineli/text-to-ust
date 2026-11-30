@@ -22,7 +22,7 @@ class JapaneseProsodyPlanner:
     """Convert Japanese mora classes and punctuation into conservative timing."""
 
     DURATION_FACTORS = {
-        "vowel": 1.08,
+        "vowel": 1.0,
         "consonant_vowel": 1.0,
         "nasal": 0.82,
         "geminate": 0.25,
@@ -75,7 +75,7 @@ class JapaneseProsodyPlanner:
         if timing.kind == "geminate":
             return max(1, int(grid_ticks))
         role_factor = {
-            "content": 1.03,
+            "content": 1.0,
             "function": 0.94,
             "neutral": 1.0,
         }.get(str(word_role), 1.0)
