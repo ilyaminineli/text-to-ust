@@ -109,6 +109,7 @@ class HiroUSTProcessor:
             leap_probability=leap_probability,
             max_step_interval=int(settings.get("leap", 2)),
             max_large_interval=int(settings.get("large_leap", settings.get("leap", 2))),
+            temperature=float(settings.get("temperature", 0.48)),
         )
         return PhraseMelodyEngine(
             seed=self.config.seed,
