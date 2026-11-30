@@ -270,6 +270,7 @@ class USTXWriter:
         self.tempo = float(tempo)
         self.singer_name = singer_name
         self.notes = []
+        self.curves = []
         self.position = 0
         self.resolution = int(resolution)
         self.key = int(key)
@@ -279,6 +280,29 @@ class USTXWriter:
             raise ValueError("USTX resolution and time signature must be positive")
         if self.tempo <= 0:
             raise ValueError("USTX tempo must be positive")
+
+    def add_curve(self, abbr, xs, ys):
+        """Append a validated voice-part expression curve."""
+        expression = EXPRESSIONS.get(str(abbr))
+        if expression is None or expression.get("type") != "Curve":
+            raise ValueError(f"unsupported USTX curve expression: {abbr!r}")
+        positions = [int(value) for value in xs]
+        values = [int(value) for value in ys]
+        if len(positions) != len(values) or not positions:
+            raise ValueError("curve xs and ys must have equal non-zero lengths")
+        if any(value < 0 for value in positions):
+            raise ValueError("curve positions cannot be negative")
+        if any(right <= left for left, right in zip(positions, positions[1:])):
+            raise ValueError("curve positions must be strictly increasing")
+        minimum = int(expression["min"])
+        maximum = int(expression["max"])
+        if any(value < minimum or value > maximum for value in values):
+            raise ValueError(
+                f"curve values for {abbr!r} must be between {minimum} and {maximum}"
+            )
+        self.curves.append(
+            {"abbr": str(abbr), "xs": positions, "ys": values}
+        )
 
     def add_rest(self, length):
         self.position += max(0, int(length))
@@ -499,6 +523,7 @@ class USTXWriter:
                     "track_no": 0,
                     "position": 0,
                     "notes": self.notes,
+                    "curves": self.curves,
                 }
             ],
             "wave_parts": [],
