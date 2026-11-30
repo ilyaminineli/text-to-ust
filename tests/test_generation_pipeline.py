@@ -653,6 +653,21 @@ def test_stepwise_section_ending_uses_planned_transition_tone():
     assert notes[-1] % 12 == 7
 
 
+
+def test_stepwise_entry_shift_connects_section_transitions():
+    baseline_engine = PhraseMelodyEngine(seed=77)
+    lifted_engine = PhraseMelodyEngine(seed=77)
+    baseline = baseline_engine.render_stepwise(
+        8, root=60, scale=SCALES["C Major"], low=36, high=84,
+        register=60,
+    )
+    lifted = lifted_engine.render_stepwise(
+        8, root=60, scale=SCALES["C Major"], low=36, high=84,
+        register=60, entry_shift=4.0,
+    )
+    assert lifted[0] > baseline[0]
+
+
 def test_word_pause_is_shorter_than_line_pause():
     class LineGroupedParser:
         def parse(self, _lyrics, _phonemizer):
