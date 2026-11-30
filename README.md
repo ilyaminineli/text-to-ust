@@ -134,7 +134,7 @@ Preview playback is a simple synthesized reference tone written to a temporary W
 
 ## Generation settings
 
-The **Root / transpose note** anchors the selected scale in MIDI space. The low and high note fields limit the pitches that can be used. The movement preset changes how often the engine repeats, steps, or leaps.
+The **Root / transpose note** anchors the selected scale in MIDI space. The low and high note fields limit the pitches that can be used. The movement preset sets the balance of repeats, steps, and larger leaps, their maximum intervals, and how much variation is allowed when choosing between nearby notes.
 
 **Phrase-based melody** plans a contour and interval pattern for each lyric unit. Turn it off for note-by-note movement. **Reuse earlier motifs** lets the phrase engine carry interval patterns between units in the same generation.
 
