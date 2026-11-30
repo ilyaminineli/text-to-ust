@@ -29,8 +29,33 @@ class ExpressionCurve:
 
 
 @dataclass(frozen=True)
+class VibratoDirective:
+    note_index: int
+    length: int
+    period: int
+    depth: int
+    fade_in: int
+    fade_out: int
+    shift: int = 0
+    drift: int = 0
+
+    def to_ustx(self) -> dict:
+        return {
+            "length": self.length,
+            "period": self.period,
+            "depth": self.depth,
+            "in": self.fade_in,
+            "out": self.fade_out,
+            "shift": self.shift,
+            "drift": self.drift,
+            "vol_link": 0,
+        }
+
+
+@dataclass(frozen=True)
 class ExpressionPlan:
     curves: tuple[ExpressionCurve, ...]
+    vibrato: tuple[VibratoDirective, ...] = ()
 
     def to_ustx(self) -> list[dict]:
         return [curve.to_ustx() for curve in self.curves]
@@ -147,7 +172,78 @@ class VocalExpressionPlanner:
             xs=tuple(position for position, _ in ordered),
             ys=tuple(value for _, value in ordered),
         )
-        return ExpressionPlan((curve,))
+        vibrato = self._plan_vibrato(score, notes_by_section)
+        return ExpressionPlan((curve,), vibrato)
+
+    def _plan_vibrato(self, score: Score, notes_by_section: dict[int, list]) -> tuple[VibratoDirective, ...]:
+        """Give sustained vowel endings controlled, phrase-aware vibrato."""
+        section_roles = {
+            section.index: str(getattr(section, "role", "") or section.family)
+            for section in score.sections
+        }
+        phrase_last: set[int] = set()
+        section_last: set[int] = set()
+        for notes in notes_by_section.values():
+            ordered = sorted(notes, key=lambda note: (note.position, note.end_tick))
+            if ordered:
+                section_last.add(next(
+                    index for index, note in enumerate(score.notes)
+                    if note is ordered[-1]
+                ))
+            by_line: dict[int, list] = {}
+            for note in ordered:
+                by_line.setdefault(note.line_index, []).append(note)
+            for line_notes in by_line.values():
+                final_note = max(
+                    line_notes, key=lambda note: (note.position, note.end_tick)
+                )
+                phrase_last.add(next(
+                    index for index, note in enumerate(score.notes)
+                    if note is final_note
+                ))
+
+        directives: list[VibratoDirective] = []
+        for index, note in enumerate(score.notes):
+            phoneme = str(note.phoneme).casefold()
+            if phoneme == "っ" or phoneme in {"n", "m", "ん"}:
+                continue
+            vowel = phoneme.endswith(tuple("aeiou"))
+            if not vowel or note.duration < 240:
+                continue
+
+            is_phrase_end = index in phrase_last
+            is_section_end = index in section_last
+            if not is_phrase_end and note.duration < 420:
+                continue
+            role = section_roles.get(note.section_index, "section")
+            if is_phrase_end:
+                depth = 34 if is_section_end else 27
+                if role == "final_chorus":
+                    depth += 8
+                elif role == "chorus":
+                    depth += 3
+                length_factor = 0.62 if is_section_end else 0.48
+            else:
+                depth = 19
+                length_factor = 0.35
+
+            vibrato_length = min(
+                note.duration,
+                max(90, int(note.duration * length_factor)),
+            )
+            directives.append(
+                VibratoDirective(
+                    note_index=index,
+                    length=vibrato_length,
+                    period=160,
+                    depth=min(55, depth),
+                    fade_in=20 if is_phrase_end else 28,
+                    fade_out=24 if is_phrase_end else 20,
+                    shift=0,
+                    drift=8 if role != "final_chorus" else 14,
+                )
+            )
+        return tuple(directives)
 
     def _put(
         self,
@@ -164,4 +260,7 @@ class VocalExpressionPlanner:
         points[position] = value
 
 
-__all__ = ["ExpressionCurve", "ExpressionPlan", "VocalExpressionPlanner"]
+__all__ = [
+    "ExpressionCurve", "VibratoDirective", "ExpressionPlan",
+    "VocalExpressionPlanner",
+]
