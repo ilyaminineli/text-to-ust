@@ -44,7 +44,7 @@ Splits input into section headings, original lyric lines, and whitespace-separat
 
 ### `melody/`
 
-Contains the phrase melody engine, movement presets, and scale definitions. Phrase mode chooses a contour and interval pattern for each lyric unit. The alternative stepwise mode moves through nearby notes in the selected scale without planning a contour. The movement preset changes the balance of repeated notes, steps, and leaps. Motif reuse can be disabled; when enabled, interval patterns are kept for the current generation only.
+Contains the phrase melody engine, movement presets, and scale definitions. Phrase mode chooses a contour and interval pattern for each lyric unit. The alternative stepwise mode moves through nearby notes in the selected scale without planning a contour. The movement preset controls repeat, step, and large-leap probabilities, maximum interval sizes, and candidate-selection temperature. Motif reuse can be disabled; when enabled, interval patterns are kept for the current generation only.
 
 The configured root MIDI note anchors the scale offsets. The low and high MIDI values limit the final pitch pool. Phrase planning stops at each whitespace-separated lyric unit rather than continuing across an entire sung line or section.
 
@@ -122,7 +122,9 @@ The checked-in regression suite covers:
 - scale transposition and MIDI-range limits
 - optional motif storage
 - stepwise note generation
-- movement-preset differences
+- movement-preset probabilities and interval limits
+- phrase and stepwise pitch bounds
+- original line grouping and word-versus-line pause timing
 - vowel-extension probability
 - repeated fixed-seed generation
 - quarter-tone serialization in UST and USTX
