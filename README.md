@@ -87,11 +87,14 @@ Hiro reads Japanese lyrics in Hiragana or Katakana, and supported Romaji input. 
 - mora parsing, including yōon (`きゃ`, `しゅ`, `ちょ`), small tsu (`っ`), and moraic `ん`
 - Japanese readings from the bundled Kuroshiro/Kuromoji analyzer when its Node.js bridge is available
 - scale-constrained pitches within the configured MIDI range
-- phrase contours and short interval motifs
-- seeded choices, so the same input and settings can be reproduced
-- note-length variation and USTX pitch/expression data
+- phrase contours or a simpler note-by-note mode
+- optional reuse of interval motifs
+- Tight, Medium, Wide, and Wild movement presets
+- seeded note and timing choices
+- probabilistic vowel-length extension
+- optional quarter-tone notes in UST and USTX
 
-The current processor plans a phrase for each whitespace-separated lyric unit. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
+The phrase mode plans a melody for each whitespace-separated lyric unit. Turn it off to use note-by-note movement instead. Section headings such as `[Verse 1]` and `[Chorus]` are accepted by the lyric parser.
 
 ## Install for development
 
@@ -125,23 +128,30 @@ The parser keeps punctuation in the lyric data. The current generation path uses
 
 The phrase engine chooses a contour and interval pattern, then maps pitches to the selected scale and vocal range. It can reuse interval patterns generated earlier in the same run.
 
-The **Melody** preview displays note positions, durations, pitches, and lyrics on a piano roll. Select notes with Ctrl, select a range with Shift, or drag across the roll. Use **Play** to hear the full preview or **Selection** to hear selected notes.
+The **Melody** preview displays note positions, durations, pitches, and lyrics on a piano roll. Select notes with Ctrl, select a range with Shift, or drag across the roll. Use **Play** to hear the full preview or **Play selection** to hear selected notes.
 
 Preview playback is a simple synthesized reference tone written to a temporary WAV file. It is for checking note order and pitch, not for judging the final voicebank sound. Qt Multimedia is used when available; Windows can use its built-in sound playback, and macOS/Linux use `afplay` or `aplay` when present.
 
-## Scales and reproducibility
+## Generation settings
 
-The scale menu includes the scale presets defined in `melody/scales.py`. The seed controls the procedural melody and timing choices. Keep the same lyrics, settings, and seed to reproduce a result.
+The **Root / transpose note** anchors the selected scale in MIDI space. The low and high note fields limit the pitches that can be used. The movement preset changes how often the engine repeats, steps, or leaps.
+
+**Phrase-based melody** plans a contour and interval pattern for each lyric unit. Turn it off for note-by-note movement. **Reuse earlier motifs** lets the phrase engine carry interval patterns between units in the same generation.
+
+**Vowel extension chance** is applied to phonemes ending in a vowel. When selected, the note receives a longer duration. **Quarter-tone pitch** gives eligible notes a deterministic half-semitone offset. UST stores that as pitch-bend data; USTX stores it in the note's cent tuning value.
+
+The random seed controls melody, timing, and quarter-tone choices. The same lyrics, settings, and seed produce the same output, including when the same processor instance is used more than once.
 
 ## Current limitations
 
 Hiro creates a draft arrangement; it does not replace manual tuning for a particular voicebank. In the current generation path:
 
-- lyric units are split on whitespace, and each unit is planned separately
-- the GUI exposes settings that are not all consumed by the current processor
+- lyric units are split on whitespace, and phrase planning stops at each unit
 - punctuation is retained during parsing but does not yet drive rests or note expression
 - the preview uses simple synthesized tones rather than a UTAU resampler
-- Japanese pitch-accent modeling and voicebank-specific phonetic rules need further work
+- Japanese pitch-accent modeling and voicebank-specific phonetic rules are not part of the active phrase engine
+- the legacy `voice`, `flat_mode`, `chord_mode`, and `accent` configuration fields are not consumed by the current processor
+- USTX preserves preutterance/overlap offsets and pitch tuning, but does not apply the legacy UTAU envelope string; envelope presets are written only to classic UST
 
 ## Documentation
 
