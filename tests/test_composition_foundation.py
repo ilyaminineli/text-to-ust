@@ -800,3 +800,123 @@ def test_processor_records_and_reuses_a_repeated_final_chorus_lyric():
     assert sum(processor.last_motif_events[1].durations) > sum(
         processor.last_motif_events[0].durations
     )
+
+
+def test_japanese_prosody_classifies_vowels_nasals_and_gemination():
+    from hiro_ust.language.prosody import JapaneseProsodyPlanner
+
+    planner = JapaneseProsodyPlanner()
+
+    assert planner.classify("a").kind == "vowel"
+    assert planner.classify("ka").kind == "consonant_vowel"
+    assert planner.classify("n").kind == "nasal"
+    assert planner.classify("っ").kind == "geminate"
+
+
+def test_japanese_prosody_weights_nasal_and_geminate_note_durations():
+    from hiro_ust.language.prosody import JapaneseProsodyPlanner
+
+    planner = JapaneseProsodyPlanner()
+
+    vowel = planner.adjust_duration(240, "a", word_role="content")
+    nasal = planner.adjust_duration(240, "n", word_role="content")
+    geminate = planner.adjust_duration(240, "っ", word_role="content")
+
+    assert vowel > nasal
+    assert geminate == 60
+
+
+def test_japanese_prosody_expands_line_breath_for_sentence_punctuation():
+    from hiro_ust.language.prosody import JapaneseProsodyPlanner
+
+    planner = JapaneseProsodyPlanner()
+    comma = planner.line_breath("、", 240)
+    period = planner.line_breath("。", 240)
+    question = planner.line_breath("？", 240)
+
+    assert comma.pause_ticks == 300
+    assert period.pause_ticks == 480
+    assert question.pause_ticks == 420
+    assert period.strength > comma.strength
+
+
+def test_processor_uses_punctuation_aware_line_breaths():
+    class WordA:
+        phonemes = ["a"]
+        melodic_role = "content"
+
+    class WordB:
+        phonemes = ["ka"]
+        melodic_role = "content"
+
+    class FirstLine:
+        words = [WordA()]
+        punctuation = "。"
+
+    class SecondLine:
+        words = [WordB()]
+        punctuation = ""
+
+    class Section:
+        name = "Verse 1"
+        lines = [FirstLine(), SecondLine()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            melody_optimization_enabled=False,
+            song_optimization_enabled=False,
+            use_motifs=False,
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    project = yaml.safe_load(processor.process_lyrics("fixture", output_format="ustx"))
+    notes = project["voice_parts"][0]["notes"]
+
+    assert len(notes) == 2
+    assert notes[1]["position"] >= notes[0]["position"] + notes[0]["duration"] + 480
+
+
+def test_core_mora_duration_model_keeps_gemination_short_and_nasal_weighted():
+    class Word:
+        phonemes = ["a", "n", "っ"]
+        melodic_role = "content"
+
+    class Line:
+        words = [Word()]
+        punctuation = ""
+
+    class Section:
+        name = "Verse 1"
+        lines = [Line()]
+
+    class Document:
+        sections = [Section()]
+
+    class Parser:
+        def parse(self, _lyrics, _phonemizer):
+            return Document()
+
+    processor = HiroUSTProcessor(
+        GeneratorConfig(
+            melody_optimization_enabled=False,
+            song_optimization_enabled=False,
+            use_motifs=False,
+            length_var=0,
+            stretch_prob=0,
+        )
+    )
+    processor.lyric_parser = Parser()
+    project = yaml.safe_load(processor.process_lyrics("fixture", output_format="ustx"))
+    durations = [note["duration"] for note in project["voice_parts"][0]["notes"]]
+
+    assert durations[2] == 60
+    assert durations[1] < durations[0]
