@@ -215,6 +215,7 @@ def test_lyric_parser_preserves_analyzer_morphemes_and_pos():
     assert document.kanji_word_count == 1
     assert word.kanji_count == 2
     assert [m.pos for m in word.morphemes] == ["名詞", "助詞", "名詞"]
+    assert word.melodic_role == "content"
     assert word.phonemes == ["ko", "ko", "ro", "no", "ha", "shi"]
 
 
@@ -308,6 +309,30 @@ def test_phrase_planner_runs_once_per_line_and_keeps_word_boundaries():
     assert engine.planned[0]["cadence_strength"] == 1.0
     assert engine.planned[1]["length"] == 1
     assert engine.planned[1]["word_boundaries"] == ()
+
+
+def test_particle_only_word_is_classified_as_a_function_word():
+    from hiro_ust.lyrics import LyricMorpheme, LyricWord
+
+    particle = AnalyzerToken(
+        surface="の",
+        reading="の",
+        lemma="の",
+        normalized="の",
+        pos="助詞",
+        pos_detail="格助詞",
+        start=0,
+        end=1,
+        kanji=False,
+        kana=True,
+        punctuation=False,
+    )
+    word = LyricWord(
+        text="の",
+        morphemes=[LyricMorpheme(token=particle, phonemes=["no"])],
+    )
+
+    assert word.melodic_role == "function"
 
 
 def test_phrase_plan_retains_internal_word_articulation_metadata():
