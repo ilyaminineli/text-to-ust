@@ -13,6 +13,7 @@ class PhraseMotif:
     duration_ratios: tuple[float, ...]
     source_role: str
     source_phrase: tuple[str, ...]
+    source_anchor: int
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,7 @@ class PhraseMotifMemory:
                 duration_ratios=tuple(duration / total for duration in source_durations),
                 source_role=str(role),
                 source_phrase=phrase,
+                source_anchor=anchor,
             )
             self._motifs[fingerprint] = stored
             application = MotifApplication(
@@ -143,12 +145,18 @@ class PhraseMotifMemory:
             grid_ticks,
             source_phrase=phrase,
         )
+        relative_shape = tuple(
+            pitch - transformed_pitches[0] for pitch in transformed_pitches
+        )
+        same_shape = relative_shape == motif.intervals
         transformation = (
             "transposed_augmented"
             if shift
-            else "transposed_to_entry_register"
-            if transformed_pitches != motif.intervals
             else "exact_return"
+            if transformed_pitches[0] == motif.source_anchor and same_shape
+            else "transposed_to_entry_register"
+            if same_shape
+            else "scale_adjusted_return"
         )
         # The phrase start is allowed to change with section register, but every
         # later note follows the stored interval relationships as closely as scale
