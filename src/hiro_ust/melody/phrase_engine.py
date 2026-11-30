@@ -40,16 +40,29 @@ class PhrasePlan:
 class PhraseMelodyEngine:
     CONTOURS = ("arch", "rise", "fall", "wave", "late_peak")
 
-    def __init__(self, seed: int = 1234, policy: MelodyPolicy | None = None):
+    def __init__(
+        self,
+        seed: int = 1234,
+        policy: MelodyPolicy | None = None,
+        use_motifs: bool = True,
+    ):
         self.rng = random.Random(seed)
         self.policy = policy or MelodyPolicy()
+        self.use_motifs = bool(use_motifs)
         self.history: list[int] = []
         self.motifs: list[tuple[int, ...]] = []
 
     @staticmethod
     def _scale_notes(root: int, scale: Sequence[int], low: int, high: int) -> list[int]:
-        pcs = {int(x) % 12 for x in scale}
-        return [n for n in range(low, high + 1) if n % 12 in pcs]
+        """Build MIDI notes from scale offsets relative to the configured root."""
+        notes = set()
+        for interval in scale:
+            anchor = int(root) + int(interval)
+            for octave in range(-11, 12):
+                note = anchor + 12 * octave
+                if low <= note <= high:
+                    notes.add(note)
+        return sorted(notes)
 
     def _choose_contour(self, bias: float = 0.0) -> str:
         weights = {c: 1.0 for c in self.CONTOURS}
@@ -79,11 +92,13 @@ class PhraseMelodyEngine:
 
     def _motif(self, length: int) -> tuple[int, ...]:
         steps = []
+        repeat_cutoff = max(0.0, self.policy.repeat_probability)
+        step_cutoff = repeat_cutoff + max(0.0, self.policy.step_probability)
         for _ in range(max(1, length - 1)):
             r = self.rng.random()
-            if r < self.policy.repeat_probability:
+            if r < repeat_cutoff:
                 step = 0
-            elif r < self.policy.repeat_probability + self.policy.step_probability:
+            elif r < step_cutoff:
                 step = self.rng.choice((-2, -1, 1, 2))
             else:
                 step = self.rng.choice((-5, -4, 3, 4, 5))
@@ -95,7 +110,11 @@ class PhraseMelodyEngine:
     ) -> PhrasePlan:
         length = max(2, int(length))
         contour = self._choose_contour(contour_bias)
-        if self.motifs and self.rng.random() < self.policy.motif_probability:
+        if (
+            self.use_motifs
+            and self.motifs
+            and self.rng.random() < self.policy.motif_probability
+        ):
             source = self.rng.choice(self.motifs)
             if len(source) == length - 1:
                 intervals = source
@@ -103,7 +122,7 @@ class PhraseMelodyEngine:
                 intervals = tuple(source[i % len(source)] for i in range(length - 1))
         else:
             intervals = self._motif(length)
-        if intervals not in self.motifs:
+        if self.use_motifs and intervals not in self.motifs:
             self.motifs.append(intervals)
             self.motifs = self.motifs[-12:]
         return PhrasePlan(contour, length, int(register), intervals)
@@ -143,6 +162,37 @@ class PhraseMelodyEngine:
         cadence = [n for n in pool if n % 12 == tonic_pc]
         if cadence:
             result[-1] = min(cadence, key=lambda n: abs(n - result[-2]))
+        self.history.extend(result)
+        return result
+
+    def render_stepwise(
+        self,
+        length: int,
+        *,
+        root: int,
+        scale: Sequence[int],
+        low: int,
+        high: int,
+        register: int,
+    ) -> list[int]:
+        """Generate a note-by-note melody without phrase contours or motif reuse."""
+        if length <= 0:
+            return []
+        pool = self._scale_notes(root, scale, low, high)
+        if not pool:
+            fallback = max(low, min(high, int(root)))
+            return [fallback] * length
+
+        index = min(range(len(pool)), key=lambda i: abs(pool[i] - register))
+        result = [pool[index]]
+        for _ in range(1, length):
+            move = self.rng.choices(
+                (-2, -1, 0, 1, 2),
+                weights=(0.08, 0.28, 0.28, 0.28, 0.08),
+                k=1,
+            )[0]
+            index = max(0, min(len(pool) - 1, index + move))
+            result.append(pool[index])
         self.history.extend(result)
         return result
 
