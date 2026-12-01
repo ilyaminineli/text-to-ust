@@ -28,7 +28,7 @@ function loadNodeModule(name) {
   } catch (error) {
     throw new Error(
       `Missing Node dependency "${name}". Run "npm install" in the repository root.\n` +
-      `${error && error.stack ? error.stack : error}`
+        `${error && error.stack ? error.stack : error}`,
     );
   }
 }
@@ -45,7 +45,9 @@ function normalizeTokens(raw) {
       token.pos_detail_1 || "",
       token.pos_detail_2 || "",
       token.pos_detail_3 || "",
-    ].filter(Boolean).join("/"),
+    ]
+      .filter(Boolean)
+      .join("/"),
     conjugated_type: token.conjugated_type || "",
     conjugated_form: token.conjugated_form || "",
     word_position: Number(token.word_position || 1),
@@ -67,7 +69,7 @@ async function main() {
 
   if (!Kuroshiro || !Analyzer) {
     throw new Error(
-      "Could not resolve CommonJS Kuroshiro/KuroshiroAnalyzer exports."
+      "Could not resolve CommonJS Kuroshiro/KuroshiroAnalyzer exports.",
     );
   }
 
@@ -76,11 +78,14 @@ async function main() {
     throw new Error(`Kuromoji dictionary directory not found: ${dictPath}`);
   }
 
-  const dictionaryFiles = fs.readdirSync(dictPath)
+  const dictionaryFiles = fs
+    .readdirSync(dictPath)
     .filter((name) => name.endsWith(".dat.gz"));
 
   if (dictionaryFiles.length === 0) {
-    throw new Error(`Kuromoji dictionary contains no .dat.gz archives: ${dictPath}`);
+    throw new Error(
+      `Kuromoji dictionary contains no .dat.gz archives: ${dictPath}`,
+    );
   }
 
   const kuroshiro = new Kuroshiro();
@@ -97,24 +102,24 @@ async function main() {
     const tokens = normalizeTokens(raw);
 
     const reading = String(
-      await kuroshiro.convert(text, {
+      (await kuroshiro.convert(text, {
         to: "hiragana",
         mode: "normal",
-      }) || ""
+      })) || "",
     );
 
     const spaced = String(
-      await kuroshiro.convert(text, {
+      (await kuroshiro.convert(text, {
         to: "hiragana",
         mode: "spaced",
-      }) || ""
+      })) || "",
     );
 
     const furigana = String(
-      await kuroshiro.convert(text, {
+      (await kuroshiro.convert(text, {
         to: "hiragana",
         mode: "furigana",
-      }) || ""
+      })) || "",
     );
 
     result.push({
@@ -131,8 +136,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stderr.write(
-    String((error && error.stack) || error) + "\n"
-  );
+  process.stderr.write(String((error && error.stack) || error) + "\n");
   process.exit(1);
 });
