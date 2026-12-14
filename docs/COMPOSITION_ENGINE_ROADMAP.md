@@ -107,3 +107,14 @@ The project keeps Python 3.10 compatibility. The librosa requirement is constrai
 4. Constraints should express musical priorities, not force every phrase into one formula.
 5. Randomness must remain seeded and reproducible.
 6. Automated tests validate structure and constraints; musical quality still requires listening to rendered voicebank output.
+
+ 
+### M8 — Cross-application score interchange: contract and HIRO adapter implemented
+
+- `eli_lab_musical_score` schema v1 exports the canonical HIRO score as rational quarter-note beat events.
+- Japanese lyric/phoneme, accent, line and section provenance remain attached to each event.
+- A strict import adapter reconstructs HIRO core score fields and rejects unrepresentable fractional ticks instead of silently rounding.
+- HIRO does not depend on Reawarp at runtime; the reciprocal adapter belongs in Reawarp.
+- See [Hiro ↔ Reawarp Score Interchange](HIRO_REAWARP_INTERCHANGE.md).
+
+Next: implement the reciprocal Reawarp adapter and a vocal-part workflow that keeps phoneme alignment intact through arrangement and MIDI interchange.
