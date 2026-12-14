@@ -236,3 +236,19 @@ MIT.
 ## Author
 
 **Ilya Minin (Eli)**
+
+ 
+## Reawarp interchange
+
+Export the canonical vocal score without installing Reawarp:
+
+```python
+from hiro_ust import HiroUSTProcessor
+from hiro_ust.score import score_to_interchange
+
+processor = HiroUSTProcessor()
+processor.process_lyrics("[Verse 1]\\nこころのうた")
+document = score_to_interchange(processor.last_score)
+```
+
+The versioned JSON contract preserves rational beat positions, fractional MIDI pitch, Japanese lyric/phoneme metadata and section roles. See [the interchange specification](docs/HIRO_REAWARP_INTERCHANGE.md).
