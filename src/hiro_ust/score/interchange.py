@@ -159,6 +159,14 @@ def score_from_interchange(document: Mapping[str, Any]) -> Score:
         )
         for item in tempo_data
     ]
+    if tempo_changes:
+        if tempo_changes[0].position != 0:
+            raise ValueError("tempo map must begin at beat zero")
+        if any(
+            left.position >= right.position
+            for left, right in zip(tempo_changes, tempo_changes[1:])
+        ):
+            raise ValueError("tempo changes must be strictly increasing")
     default_tempo = float(tempo_changes[0].bpm if tempo_changes else 120.0)
 
     notes: list[ScoreNote] = []
