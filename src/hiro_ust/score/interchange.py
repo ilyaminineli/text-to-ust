@@ -10,7 +10,7 @@ from __future__ import annotations
 from fractions import Fraction
 from typing import Any, Mapping
 
-from .models import Score
+from .models import Score, ScoreNote, ScoreSection, TempoChange, TimeSignature
 
 
 FORMAT = "eli_lab_musical_score"
@@ -133,8 +133,6 @@ def score_from_interchange(document: Mapping[str, Any]) -> Score:
     meter_data = timebase.get("meter")
     if not isinstance(meter_data, Mapping):
         raise ValueError("timebase meter is required")
-
-    from .models import ScoreNote, ScoreSection, TempoChange, TimeSignature
 
     meter = TimeSignature(
         int(meter_data.get("numerator", 4)),
